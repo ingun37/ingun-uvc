@@ -22,6 +22,7 @@ This repository contains multiple projects:
   working on it, read [GametimeMapper/AGENTS.md](GametimeMapper/AGENTS.md).
 - `data_fetcher/`: Python CLI program that fetches field goal attempts of a NBA game.
   Before working on this project, read and follow [data_fetcher/AGENTS.md](data_fetcher/AGENTS.md).
+- `ClipCompiler/`: active successor to ClipEditor with player-grouped editing and configurable same-team merging. Before working on it, read and follow [ClipCompiler/AGENTS.md](ClipCompiler/AGENTS.md).
 - `ClipEditor/`: native macOS SwiftUI app for missed-shot compilations and
   per-player videos with animated FGM/FGA counts, basket-side detection
   for all-player captions, shared preview speed, keyboard navigation between

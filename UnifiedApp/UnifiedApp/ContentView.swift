@@ -321,7 +321,7 @@ private final class Workflow {
                 throw Runner.RunError.missingOutput(json.path)
             }
             scene = .editor
-            message = "ClipEditor is open. Finish the compilation there."
+            message = "ClipCompiler is open. Finish the compilation there."
             await runEditor(videoPath: videoURL.path)
         } catch { message = error.localizedDescription }
     }
@@ -333,8 +333,8 @@ private final class Workflow {
         defer { busy = false }
         do {
             let executable = try Runner.appExecutable(
-                "ClipEditor/build/ClipEditor.app",
-                name: "ClipEditor"
+                "ClipCompiler/build/ClipCompiler.app",
+                name: "ClipCompiler"
             )
             let video = URL(fileURLWithPath: videoPath)
             let output = video.deletingLastPathComponent()
@@ -468,7 +468,7 @@ struct ContentView: View {
                             ? "Fetching attempts…"
                             : workflow.scene == .mapper
                                 ? "Waiting for TheMapper…"
-                                : "Waiting for ClipEditor…"
+                                : "Waiting for ClipCompiler…"
                     )
                 } else if workflow.scene == .attempts,
                     let game = workflow.selectedGame
