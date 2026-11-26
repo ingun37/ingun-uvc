@@ -48,17 +48,22 @@ struct ClipEditorTests {
         #expect(ShotEffectSettings.parse(ellipseSize: "2", duration: "NaN") == nil)
     }
 
-    @Test func squareCropRequiresEntireBoundingBoxInside() {
+    @Test func squareCropRequiresBoundingBoxCenterInside() {
         let frame = CGSize(width: 320, height: 180)
         #expect(ShotEffectArea.centeredSquareCrop(in: frame) == CGRect(x: 70, y: 0, width: 180, height: 180))
-        #expect(ShotEffectArea.fitsInsideCenteredSquare(
+        #expect(ShotEffectArea.containsBoundingBoxCenterInSquare(
             CGRect(x: 80, y: 20, width: 60, height: 100), in: frame))
-        #expect(!ShotEffectArea.fitsInsideCenteredSquare(
+        #expect(ShotEffectArea.containsBoundingBoxCenterInSquare(
             CGRect(x: 60, y: 20, width: 60, height: 100), in: frame))
-        #expect(!ShotEffectArea.fitsInsideCenteredSquare(
+        #expect(ShotEffectArea.containsBoundingBoxCenterInSquare(
             CGRect(x: 70, y: 20, width: 60, height: 100), in: frame))
-        #expect(!ShotEffectArea.fitsInsideCenteredSquare(
+        #expect(ShotEffectArea.containsBoundingBoxCenterInSquare(
+            CGRect(x: 40, y: 20, width: 60, height: 100), in: frame))
+        #expect(!ShotEffectArea.containsBoundingBoxCenterInSquare(
+            CGRect(x: 39, y: 20, width: 60, height: 100), in: frame))
+        #expect(!ShotEffectArea.containsBoundingBoxCenterInSquare(
             CGRect(x: 250, y: 20, width: 30, height: 100), in: frame))
+        #expect(!ShotEffectArea.containsBoundingBoxCenterInSquare(.zero, in: frame))
     }
 
     @Test func boundingBoxResizeKeepsBoxInsideFrame() {
@@ -564,8 +569,8 @@ struct ClipEditorTests {
         let frame = CGSize(width: 320, height: 180)
         var mask = Data(count: 320 * 180)
         for y in 40..<140 { for x in 80..<140 { mask[y * 320 + x] = 255 } }
-        let bounds = [CGRect(x: 80, y: 40, width: 60, height: 100),
-                      CGRect(x: 50, y: 40, width: 60, height: 100),
+        let bounds = [CGRect(x: 60, y: 40, width: 60, height: 100),
+                      CGRect(x: 20, y: 40, width: 60, height: 100),
                       CGRect(x: 100, y: 40, width: 60, height: 100)]
         let effects = Dictionary(uniqueKeysWithValues: bounds.enumerated().map { index, box in
             let effect = AppliedShotEffect(timestamp: [1.0, 1.3, 1.6][index], bounds: box,

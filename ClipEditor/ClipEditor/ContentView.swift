@@ -293,9 +293,9 @@ private final class EditorModel {
                     for index in clip.attempts.indices where clip.attempts[index].player == group.key {
                         let key = ShotEffectKey(clipID: clip.id, attemptIndex: index)
                         guard let effect = prepared[key]?.effect,
-                              !ShotEffectArea.fitsInsideCenteredSquare(effect.bounds,
-                                                                      in: effect.frameSize) else { continue }
-                        let detail = "\(group.name), attempt \(index + 1): per-player shot effect skipped because its bounding box crosses the square crop."
+                              !ShotEffectArea.containsBoundingBoxCenterInSquare(effect.bounds,
+                                                                                in: effect.frameSize) else { continue }
+                        let detail = "\(group.name), attempt \(index + 1): per-player shot effect skipped because its bounding box center is outside the square crop."
                         warnings.append(detail)
                         print("[ClipEditor] \(detail)")
                     }

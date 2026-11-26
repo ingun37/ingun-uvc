@@ -51,11 +51,11 @@ enum ShotEffectArea {
                       width: side, height: side)
     }
 
-    static func fitsInsideCenteredSquare(_ bounds: CGRect, in frameSize: CGSize) -> Bool {
+    static func containsBoundingBoxCenterInSquare(_ bounds: CGRect, in frameSize: CGSize) -> Bool {
         let crop = centeredSquareCrop(in: frameSize)
         return crop.width > 0 && bounds.width > 0 && bounds.height > 0 &&
-            bounds.minX > crop.minX && bounds.maxX < crop.maxX &&
-            bounds.minY > crop.minY && bounds.maxY < crop.maxY
+            bounds.midX >= crop.minX && bounds.midX <= crop.maxX &&
+            bounds.midY >= crop.minY && bounds.midY <= crop.maxY
     }
 
     static func ellipse(atBottomOf bounds: CGRect, in frameSize: CGSize,

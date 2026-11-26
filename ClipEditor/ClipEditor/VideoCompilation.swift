@@ -35,7 +35,7 @@ struct VideoCompilation {
                   prepared.effect.timestamp >= clip.start,
                   prepared.effect.timestamp < clip.end else { return false }
             if let player, clip.attempts[key.attemptIndex].player != player { return false }
-            if square && !ShotEffectArea.fitsInsideCenteredSquare(
+            if square && !ShotEffectArea.containsBoundingBoxCenterInSquare(
                 prepared.effect.bounds, in: prepared.effect.frameSize) {
                 return false
             }
