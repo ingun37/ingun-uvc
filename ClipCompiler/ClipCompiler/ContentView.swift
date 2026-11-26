@@ -870,8 +870,8 @@ private struct ClipRow: View {
             ClipPreview(url: videoURL, start: clip.start, end: clip.end,
                         attemptTimes: clip.attempts.map(\.sourceTime), speed: previewSpeed,
                         isSelected: isSelected, playToggle: playToggle)
-                .frame(maxWidth: .infinity)
-                .frame(height: 440)
+                .frame(maxWidth: 400)
+                .frame(height: 400)
             VStack(alignment: .leading, spacing: 10) {
                 Toggle("Include in compilation", isOn: $clip.included)
                 Text(clip.descriptions.joined(separator: " · "))
