@@ -652,7 +652,7 @@ struct ContentView: View {
                 Slider(value: $previewSpeed, in: 0.5...6).frame(maxWidth: 250)
                 Text("\(previewSpeed, specifier: "%.1f")×").monospacedDigit()
                 Spacer()
-                Text("⌃Tab players · ⌃↑/↓ attempts · ←/→ move clip · Space play · 1/2 shot effect")
+                Text("⌃Tab players · ⌘↑/↓ attempts · ←/→ move clip · Space play · 1/2 shot effect")
                     .font(.caption).foregroundStyle(.secondary)
             }
             ScrollView(.horizontal) {
@@ -770,7 +770,8 @@ struct ContentView: View {
                 selectPlayer(model.playerKeys[(index + offset + model.playerKeys.count) % model.playerKeys.count])
                 return nil
             }
-            if modifiers == .control, event.keyCode == 125 || event.keyCode == 126 {
+            if (modifiers == .command || modifiers == .control),
+               event.keyCode == 125 || event.keyCode == 126 {
                 let entries = selectedEntries
                 guard !entries.isEmpty else { return nil }
                 let index = entries.firstIndex {

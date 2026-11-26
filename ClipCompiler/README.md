@@ -4,7 +4,7 @@ ClipCompiler replaces ClipEditor in UnifiedApp. It accepts the same command-line
 
 Set **Merge duration** on the input page. Consecutive missed attempts merge when they are within that many source-video seconds and belong to the same team. Players appear by total field goal attempts, including makes and misses. Select a player in the top bar and an attempt in the side bar. Merged clips share edits and inclusion across all involved players.
 
-Shortcuts: Control-Tab and Control-Shift-Tab change player, Control-Up and Control-Down change attempt, Space toggles playback, Left and Right shift the selected clip by half a second when Move All is checked, and 1 and 2 show shot effects for the corresponding attempt. Shot effects are edited in the same window.
+Shortcuts: Control-Tab and Control-Shift-Tab change player, Command-Up and Command-Down change attempt, Space toggles playback, Left and Right shift the selected clip by half a second when Move All is checked, and 1 and 2 show shot effects for the corresponding attempt. Shot effects are edited in the same window. Control-Up/Down also works when macOS does not reserve it for window controls.
 
 Export creates the all-player compilation, square per-player videos, and per-player JPEG thumbnails beside those videos. Build instructions and checks are in [AGENTS.md](AGENTS.md).
 
