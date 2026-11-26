@@ -36,10 +36,14 @@ struct ShotEffectView: View {
         _time = State(initialValue: max(selection.clipStart, selection.attemptTime - 0.7))
     }
 
+    private var previewSize: CGSize {
+        let height: CGFloat = 280
+        let aspect = frame.map { CGFloat($0.width) / CGFloat(max($0.height, 1)) } ?? 16.0 / 9.0
+        return CGSize(width: height * aspect, height: height)
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("Choose the release frame and click the shooter.")
-                .font(.headline)
+        HStack(alignment: .top, spacing: 20) {
             GeometryReader { geometry in
                 if let frame {
                     let scale = min(geometry.size.width / CGFloat(frame.width),
@@ -88,73 +92,79 @@ struct ShotEffectView: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
-            .frame(minHeight: 360)
+            .frame(width: previewSize.width, height: previewSize.height)
             .background(.black)
-            HStack {
-                Text(ClipPlanner.clockLabel(selection.clipStart))
-                if selection.attemptTime > selection.clipStart {
-                    Slider(value: $time, in: selection.clipStart...selection.attemptTime)
-                } else {
-                    Slider(value: .constant(selection.clipStart), in: selection.clipStart...(selection.clipStart + 0.001))
-                        .disabled(true)
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Choose the release frame and click the shooter.")
+                    .font(.headline)
+                HStack {
+                    Text(ClipPlanner.clockLabel(selection.clipStart))
+                    if selection.attemptTime > selection.clipStart {
+                        Slider(value: $time, in: selection.clipStart...selection.attemptTime)
+                    } else {
+                        Slider(value: .constant(selection.clipStart), in: selection.clipStart...(selection.clipStart + 0.001))
+                            .disabled(true)
+                    }
+                    Text(ClipPlanner.clockLabel(selection.attemptTime))
                 }
-                Text(ClipPlanner.clockLabel(selection.attemptTime))
-            }
-            .monospacedDigit()
-            Text("Frame: \(time, specifier: "%.3f") s · \(max(0, selection.attemptTime - time), specifier: "%.3f") s before attempt")
                 .monospacedDigit()
-                .foregroundStyle(.secondary)
-            if let frame, let maskBounds {
-                VStack(spacing: 8) {
-                    HStack {
-                        Text("Box width").frame(width: 80, alignment: .leading)
-                        Slider(value: Binding(
-                            get: { Double(self.maskBounds?.width ?? maskBounds.width) },
-                            set: { resizeBox(width: CGFloat($0), in: frame) }),
-                            in: 1...Double(frame.width))
-                        Text("\(Int(maskBounds.width)) px")
-                            .monospacedDigit()
-                            .frame(width: 75, alignment: .trailing)
-                    }
-                    HStack {
-                        Text("Box height").frame(width: 80, alignment: .leading)
-                        Slider(value: Binding(
-                            get: { Double(self.maskBounds?.height ?? maskBounds.height) },
-                            set: { resizeBox(height: CGFloat($0), in: frame) }),
-                            in: 1...Double(frame.height))
-                        Text("\(Int(maskBounds.height)) px")
-                            .monospacedDigit()
-                            .frame(width: 75, alignment: .trailing)
+                Text("Frame: \(time, specifier: "%.3f") s · \(max(0, selection.attemptTime - time), specifier: "%.3f") s before attempt")
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+                if let frame, let maskBounds {
+                    VStack(spacing: 8) {
+                        HStack {
+                            Text("Box width").frame(width: 80, alignment: .leading)
+                            Slider(value: Binding(
+                                get: { Double(self.maskBounds?.width ?? maskBounds.width) },
+                                set: { resizeBox(width: CGFloat($0), in: frame) }),
+                                in: 1...Double(frame.width))
+                            Text("\(Int(maskBounds.width)) px")
+                                .monospacedDigit()
+                                .frame(width: 75, alignment: .trailing)
+                        }
+                        HStack {
+                            Text("Box height").frame(width: 80, alignment: .leading)
+                            Slider(value: Binding(
+                                get: { Double(self.maskBounds?.height ?? maskBounds.height) },
+                                set: { resizeBox(height: CGFloat($0), in: frame) }),
+                                in: 1...Double(frame.height))
+                            Text("\(Int(maskBounds.height)) px")
+                                .monospacedDigit()
+                                .frame(width: 75, alignment: .trailing)
+                        }
                     }
                 }
-            }
-            if isFindingPerson {
-                ProgressView("Finding player…")
-            }
-            if let message {
-                Text(message).foregroundStyle(.orange)
-            }
-            HStack {
-                Spacer()
-                Button("Apply") {
-                    guard let maskBounds, let maskPNG, let maskPixels, let frame else { return }
-                    let key = ShotEffectKey(clipID: selection.clipID, attemptIndex: selection.attemptIndex)
-                    let location = (selection.shotX != nil && selection.shotY != nil)
-                        ? CGPoint(x: selection.shotX!, y: selection.shotY!) : nil
-                    shotEffects.effects[key] = AppliedShotEffect(
-                        timestamp: time, bounds: maskBounds,
-                        frameSize: CGSize(width: frame.width, height: frame.height),
-                        maskPNG: maskPNG, maskPixels: maskPixels, playerID: selection.playerID,
-                        playerName: selection.playerName,
-                        shotDescription: selection.shotDescription,
-                        shotLocation: location)
-                    message = "Effect saved for this attempt."
+                Spacer(minLength: 0)
+                if isFindingPerson {
+                    ProgressView("Finding player…")
                 }
-                .disabled(maskBounds == nil || maskPNG == nil || maskPixels == nil || displayedTime != time || isFindingPerson)
+                if let message {
+                    Text(message).foregroundStyle(.orange)
+                }
+                HStack {
+                    Spacer()
+                    Button("Apply") {
+                        guard let maskBounds, let maskPNG, let maskPixels, let frame else { return }
+                        let key = ShotEffectKey(clipID: selection.clipID, attemptIndex: selection.attemptIndex)
+                        let location = (selection.shotX != nil && selection.shotY != nil)
+                            ? CGPoint(x: selection.shotX!, y: selection.shotY!) : nil
+                        shotEffects.effects[key] = AppliedShotEffect(
+                            timestamp: time, bounds: maskBounds,
+                            frameSize: CGSize(width: frame.width, height: frame.height),
+                            maskPNG: maskPNG, maskPixels: maskPixels, playerID: selection.playerID,
+                            playerName: selection.playerName,
+                            shotDescription: selection.shotDescription,
+                            shotLocation: location)
+                        message = "Effect saved for this attempt."
+                    }
+                    .disabled(maskBounds == nil || maskPNG == nil || maskPixels == nil || displayedTime != time || isFindingPerson)
+                }
             }
+            .frame(maxWidth: .infinity, minHeight: previewSize.height, alignment: .topLeading)
         }
         .padding(20)
-        .frame(minWidth: 720, minHeight: 580)
+        .frame(minWidth: 720, minHeight: 320)
         .task(id: time) {
             maskRequestID = UUID()
             isFindingPerson = false

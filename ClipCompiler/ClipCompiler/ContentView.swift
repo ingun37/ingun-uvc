@@ -867,49 +867,57 @@ private struct ClipRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            ClipPreview(url: videoURL, start: clip.start, end: clip.end,
-                        attemptTimes: clip.attempts.map(\.sourceTime), speed: previewSpeed,
-                        isSelected: isSelected, playToggle: playToggle)
-                .frame(maxWidth: 400)
-                .frame(height: 400)
-            VStack(alignment: .leading, spacing: 10) {
-                Toggle("Include in compilation", isOn: $clip.included)
-                Text(clip.descriptions.joined(separator: " · "))
-                    .font(.headline)
-                    .lineLimit(2)
-                Text("Game time: \(clip.gameTimes.joined(separator: " · "))")
-                    .monospacedDigit().foregroundStyle(.secondary)
-                if !clip.captions.isEmpty {
-                    Text("FGM/FGA captions: \(clip.captions.map { $0.text.replacingOccurrences(of: "\n", with: " ") }.joined(separator: " · "))")
+            HStack(alignment: .top, spacing: 20) {
+                ClipPreview(url: videoURL, start: clip.start, end: clip.end,
+                            attemptTimes: clip.attempts.map(\.sourceTime), speed: previewSpeed,
+                            isSelected: isSelected, playToggle: playToggle)
+                    .frame(width: 400, height: 400)
+                VStack(alignment: .leading, spacing: 14) {
+                    Toggle("Include in compilation", isOn: $clip.included)
+                    Text(clip.descriptions.joined(separator: " · "))
+                        .font(.headline)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text("Game time: \(clip.gameTimes.joined(separator: " · "))")
                         .monospacedDigit().foregroundStyle(.secondary)
-                }
-                Text("\(ClipPlanner.clockLabel(clip.start)) – \(ClipPlanner.clockLabel(clip.end))")
-                    .monospacedDigit().foregroundStyle(.secondary)
-                Toggle("Move All", isOn: $moveAll)
-                    .toggleStyle(.checkbox)
-                ClipTimeline(clip: $clip, range: timelineRange, moveAll: moveAll)
-                    .frame(height: 32)
-                Text((["Start \(ClipPlanner.clockLabel(clip.start))"] +
-                      clip.attempts.enumerated().map { "Attempt \($0.offset + 1) \(ClipPlanner.clockLabel($0.element.sourceTime))" } +
-                      ["End \(ClipPlanner.clockLabel(clip.end))"]).joined(separator: " · "))
-                    .font(.caption)
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
-                HStack {
-                    ForEach(clip.attempts.indices, id: \.self) { index in
-                        let applied = shotEffects.effects[ShotEffectKey(clipID: clip.id, attemptIndex: index)] != nil
-                        Button("Shot effect \(index + 1)\(applied ? " ✓" : "")") {
-                            openEffect(index)
+                    if !clip.captions.isEmpty {
+                        Text("FGM/FGA captions: \(clip.captions.map { $0.text.replacingOccurrences(of: "\n", with: " ") }.joined(separator: " · "))")
+                            .monospacedDigit().foregroundStyle(.secondary)
+                    }
+                    HStack {
+                        Toggle("Move All", isOn: $moveAll)
+                            .toggleStyle(.checkbox)
+                        Spacer()
+                        Text("\(ClipPlanner.clockLabel(clip.start)) – \(ClipPlanner.clockLabel(clip.end))")
+                            .monospacedDigit().foregroundStyle(.secondary)
+                        Button("Reset timing") { clip.resetTiming() }
+                            .disabled(clip.timingIsOriginal)
+                    }
+                    ClipTimeline(clip: $clip, range: timelineRange, moveAll: moveAll)
+                        .frame(height: 32)
+                    Text((["Start \(ClipPlanner.clockLabel(clip.start))"] +
+                          clip.attempts.enumerated().map { "Attempt \($0.offset + 1) \(ClipPlanner.clockLabel($0.element.sourceTime))" } +
+                          ["End \(ClipPlanner.clockLabel(clip.end))"]).joined(separator: " · "))
+                        .font(.caption)
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                    
+                    Spacer(minLength: 8)
+                    Text("Shot effects")
+                        .font(.subheadline.bold())
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 130), spacing: 8)],
+                              alignment: .leading, spacing: 8) {
+                        ForEach(clip.attempts.indices, id: \.self) { index in
+                            let applied = shotEffects.effects[ShotEffectKey(clipID: clip.id, attemptIndex: index)] != nil
+                            Button("Attempt \(index + 1)\(applied ? " ✓" : "")") {
+                                openEffect(index)
+                            }
+                            .frame(maxWidth: .infinity)
                         }
                     }
                 }
-                Button("Reset timing") {
-                    clip.resetTiming()
-                }
-                .disabled(clip.timingIsOriginal)
-                Text("Drag the edges to change the clip and the middle handles to time attempts.")
-                    .font(.caption).foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, minHeight: 400, alignment: .topLeading)
             }
+            
         }
         .padding(12)
         .background(isSelected ? Color.accentColor.opacity(0.14) : Color.gray.opacity(0.12),
