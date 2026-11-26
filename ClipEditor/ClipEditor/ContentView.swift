@@ -360,6 +360,7 @@ private final class EditorModel {
 }
 
 struct ContentView: View {
+    @Environment(\.openWindow) private var openWindow
     @Environment(ShotEffectStore.self) private var shotEffects
     let videoURL: URL?
     let mappingURL: URL?
@@ -573,7 +574,7 @@ struct ContentView: View {
                     .monospacedDigit()
                     .frame(width: 42, alignment: .trailing)
             }
-            Text("↑/↓ Select preview · ←/→ Move selected clip 0.5s with Move All · Space Play/Pause")
+            Text("↑/↓ Select preview · ←/→ Move selected clip 0.5s with Move All · Space Play/Pause · 1/2 Shot effect")
                 .font(.caption)
                 .foregroundStyle(.secondary)
             ScrollViewReader { proxy in
@@ -608,6 +609,15 @@ struct ContentView: View {
                             return nil
                         case 49: // Space
                             if selectedPreviewID != nil { previewPlayToggle += 1 }
+                            return nil
+                        case 18, 19, 83, 84: // 1, 2, keypad 1, keypad 2
+                            guard let selectedPreviewID,
+                                  let clip = model.clips.first(where: { $0.id == selectedPreviewID }),
+                                  let videoURL = model.videoURL else { return event }
+                            let attemptIndex = (event.keyCode == 18 || event.keyCode == 83) ? 0 : 1
+                            guard clip.attempts.indices.contains(attemptIndex) else { return event }
+                            openWindow(value: shotEffectWindow(for: clip, attemptIndex: attemptIndex,
+                                                               videoURL: videoURL, settings: model.shotEffectSettings))
                             return nil
                         case 123, 124: // Left, right
                             guard let selectedPreviewID,
@@ -774,16 +784,8 @@ private struct ClipRow: View {
                     ForEach(clip.attempts.indices, id: \.self) { index in
                         let applied = shotEffects.effects[ShotEffectKey(clipID: clip.id, attemptIndex: index)] != nil
                         Button("Shot effect \(index + 1)\(applied ? " ✓" : "")") {
-                            let attempt = clip.attempts[index]
-                            openWindow(value: ShotEffectWindow(clipID: clip.id, attemptIndex: index,
-                                                               videoURL: videoURL, clipStart: clip.start,
-                                                               attemptTime: attempt.sourceTime,
-                                                               playerID: attempt.playerID,
-                                                               playerName: attempt.shortName ?? attempt.player?.split(separator: "|", maxSplits: 1).last.map(String.init) ?? "Player",
-                                                               shotDescription: attempt.shotDescription,
-                                                               shotX: attempt.location.map { Double($0.x) },
-                                                               shotY: attempt.location.map { Double($0.y) },
-                                                               settings: shotEffectSettings))
+                            openWindow(value: shotEffectWindow(for: clip, attemptIndex: index,
+                                                               videoURL: videoURL, settings: shotEffectSettings))
                         }
                     }
                 }
@@ -801,6 +803,20 @@ private struct ClipRow: View {
         .overlay(RoundedRectangle(cornerRadius: 12)
             .strokeBorder(isSelected ? Color.accentColor : .clear, lineWidth: 2))
     }
+}
+
+private func shotEffectWindow(for clip: Clip, attemptIndex: Int, videoURL: URL,
+                              settings: ShotEffectSettings) -> ShotEffectWindow {
+    let attempt = clip.attempts[attemptIndex]
+    return ShotEffectWindow(clipID: clip.id, attemptIndex: attemptIndex,
+                            videoURL: videoURL, clipStart: clip.start,
+                            attemptTime: attempt.sourceTime,
+                            playerID: attempt.playerID,
+                            playerName: attempt.shortName ?? attempt.player?.split(separator: "|", maxSplits: 1).last.map(String.init) ?? "Player",
+                            shotDescription: attempt.shotDescription,
+                            shotX: attempt.location.map { Double($0.x) },
+                            shotY: attempt.location.map { Double($0.y) },
+                            settings: settings)
 }
 
 private struct ClipTimeline: View {
