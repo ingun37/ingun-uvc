@@ -383,6 +383,7 @@ struct ContentView: View {
     @State private var selectedPlayerKey: String?
     @State private var selectedAttemptIndex = 0
     @State private var effectSelection: ShotEffectWindow?
+    @State private var enabledEffects: Set<ShotEffectKey> = []
     @State private var didAutoPrepare = false
     @State private var selectedPreviewID: UUID?
     @State private var moveAllByClipID: [UUID: Bool] = [:]
@@ -617,16 +618,44 @@ struct ContentView: View {
         if let first = selectedEntries.first {
             selectedPreviewID = first.clipID
             selectedAttemptIndex = first.attemptIndex
+            restoreEffectEditor(for: first.clipID, preferredIndex: first.attemptIndex)
         } else {
             selectedPreviewID = nil
+            effectSelection = nil
         }
-        effectSelection = nil
     }
 
     private func selectAttempt(_ entry: PlayerAttemptEntry) {
         selectedPreviewID = entry.clipID
         selectedAttemptIndex = entry.attemptIndex
-        effectSelection = nil
+        restoreEffectEditor(for: entry.clipID, preferredIndex: entry.attemptIndex)
+    }
+
+    private func restoreEffectEditor(for clipID: UUID, preferredIndex: Int) {
+        guard let clip = model.clips.first(where: { $0.id == clipID }),
+              let videoURL = model.videoURL else { effectSelection = nil; return }
+        let indices = [preferredIndex] + clip.attempts.indices.filter { $0 != preferredIndex }
+        guard let index = indices.first(where: {
+            let key = ShotEffectKey(clipID: clipID, attemptIndex: $0)
+            return enabledEffects.contains(key) || shotEffects.effects[key] != nil
+        }) else { effectSelection = nil; return }
+        effectSelection = shotEffectWindow(for: clip, attemptIndex: index,
+                                           videoURL: videoURL, settings: model.shotEffectSettings)
+    }
+
+    private func setEffect(_ enabled: Bool, for clip: Clip, attemptIndex: Int, videoURL: URL) {
+        let key = ShotEffectKey(clipID: clip.id, attemptIndex: attemptIndex)
+        if enabled {
+            enabledEffects.insert(key)
+            effectSelection = shotEffectWindow(for: clip, attemptIndex: attemptIndex,
+                                               videoURL: videoURL, settings: model.shotEffectSettings)
+        } else {
+            enabledEffects.remove(key)
+            shotEffects.effects.removeValue(forKey: key)
+            if effectSelection?.clipID == clip.id && effectSelection?.attemptIndex == attemptIndex {
+                effectSelection = nil
+            }
+        }
     }
 
     private var editScene: some View {
@@ -697,34 +726,31 @@ struct ContentView: View {
                 }
                 .frame(width: 210)
                 .accessibilityIdentifier("attemptSidebar")
-                if let effectSelection {
+                if let selectedPreviewID,
+                   let index = model.clips.firstIndex(where: { $0.id == selectedPreviewID }),
+                   let videoURL = model.videoURL {
                     ScrollView {
-                        VStack(alignment: .leading, spacing: 8) {
-                            HStack {
-                                Text("Shot effect · attempt \(effectSelection.attemptIndex + 1)").font(.title3.bold())
-                                Spacer()
-                                Button("Back to clip") { self.effectSelection = nil }
+                        VStack(alignment: .leading, spacing: 12) {
+                            ClipRow(clip: $model.clips[index], videoURL: videoURL,
+                                    videoDuration: model.videoDuration,
+                                    previewSpeed: previewSpeed, isSelected: true,
+                                    playToggle: previewPlayToggle,
+                                    moveAll: moveAllBinding(for: selectedPreviewID),
+                                    effectEnabled: { attemptIndex in
+                                        let key = ShotEffectKey(clipID: selectedPreviewID, attemptIndex: attemptIndex)
+                                        return enabledEffects.contains(key) || shotEffects.effects[key] != nil
+                                    }, setEffectEnabled: { attemptIndex, enabled in
+                                        setEffect(enabled, for: model.clips[index],
+                                                  attemptIndex: attemptIndex, videoURL: videoURL)
+                                    })
+                                .id(selectedPreviewID)
+                            if let effectSelection, effectSelection.clipID == selectedPreviewID {
+                                Text("Shot effect · attempt \(effectSelection.attemptIndex + 1)")
+                                    .font(.title3.bold())
+                                ShotEffectView(selection: effectSelection)
+                                    .id("\(effectSelection.clipID)-\(effectSelection.attemptIndex)")
                             }
-                            ShotEffectView(selection: effectSelection)
-                                .id("\(effectSelection.clipID)-\(effectSelection.attemptIndex)")
                         }
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else if let selectedPreviewID,
-                          let index = model.clips.firstIndex(where: { $0.id == selectedPreviewID }),
-                          let videoURL = model.videoURL {
-                    ScrollView {
-                        ClipRow(clip: $model.clips[index], videoURL: videoURL,
-                                videoDuration: model.videoDuration,
-                                previewSpeed: previewSpeed, isSelected: true,
-                                playToggle: previewPlayToggle,
-                                moveAll: moveAllBinding(for: selectedPreviewID),
-                                openEffect: { attemptIndex in
-                                    effectSelection = shotEffectWindow(for: model.clips[index],
-                                        attemptIndex: attemptIndex, videoURL: videoURL,
-                                        settings: model.shotEffectSettings)
-                                })
-                            .id(selectedPreviewID)
                     }
                 } else {
                     ContentUnavailableView("No mapped attempts", systemImage: "film")
@@ -780,7 +806,7 @@ struct ContentView: View {
                 selectAttempt(entries[min(max(index + (event.keyCode == 125 ? 1 : -1), 0), entries.count - 1)])
                 return nil
             }
-            guard modifiers.isEmpty, effectSelection == nil else { return event }
+            guard modifiers.isEmpty else { return event }
             switch event.keyCode {
             case 49:
                 if selectedPreviewID != nil { previewPlayToggle += 1 }
@@ -791,8 +817,7 @@ struct ContentView: View {
                       let videoURL = model.videoURL else { return event }
                 let attemptIndex = (event.keyCode == 18 || event.keyCode == 83) ? 0 : 1
                 guard clip.attempts.indices.contains(attemptIndex) else { return event }
-                effectSelection = shotEffectWindow(for: clip, attemptIndex: attemptIndex,
-                                                   videoURL: videoURL, settings: model.shotEffectSettings)
+                setEffect(true, for: clip, attemptIndex: attemptIndex, videoURL: videoURL)
                 return nil
             case 123, 124:
                 guard let selectedPreviewID,
@@ -849,7 +874,6 @@ struct ContentView: View {
 }
 
 private struct ClipRow: View {
-    @Environment(ShotEffectStore.self) private var shotEffects
     @Binding var clip: Clip
     let videoURL: URL
     let videoDuration: Double
@@ -857,7 +881,8 @@ private struct ClipRow: View {
     let isSelected: Bool
     let playToggle: Int
     @Binding var moveAll: Bool
-    let openEffect: (Int) -> Void
+    let effectEnabled: (Int) -> Bool
+    let setEffectEnabled: (Int, Bool) -> Void
 
     private var timelineRange: ClosedRange<Double> {
         let first = clip.attempts.map(\.originalSourceTime).min() ?? clip.originalStart
@@ -907,11 +932,10 @@ private struct ClipRow: View {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 130), spacing: 8)],
                               alignment: .leading, spacing: 8) {
                         ForEach(clip.attempts.indices, id: \.self) { index in
-                            let applied = shotEffects.effects[ShotEffectKey(clipID: clip.id, attemptIndex: index)] != nil
-                            Button("Attempt \(index + 1)\(applied ? " ✓" : "")") {
-                                openEffect(index)
-                            }
-                            .frame(maxWidth: .infinity)
+                            Toggle("Attempt \(index + 1)", isOn: Binding(
+                                get: { effectEnabled(index) },
+                                set: { setEffectEnabled(index, $0) }))
+                                .toggleStyle(.checkbox)
                         }
                     }
                 }

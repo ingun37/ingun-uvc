@@ -30,6 +30,11 @@ struct ShotEffectView: View {
     @State private var message: String?
     @State private var isFindingPerson = false
     @State private var maskRequestID = UUID()
+    @State private var restoredSavedTime = false
+
+    private var effectKey: ShotEffectKey {
+        ShotEffectKey(clipID: selection.clipID, attemptIndex: selection.attemptIndex)
+    }
 
     init(selection: ShotEffectWindow) {
         self.selection = selection
@@ -142,30 +147,24 @@ struct ShotEffectView: View {
                 if let message {
                     Text(message).foregroundStyle(.orange)
                 }
-                HStack {
-                    Spacer()
-                    Button("Apply") {
-                        guard let maskBounds, let maskPNG, let maskPixels, let frame else { return }
-                        let key = ShotEffectKey(clipID: selection.clipID, attemptIndex: selection.attemptIndex)
-                        let location = (selection.shotX != nil && selection.shotY != nil)
-                            ? CGPoint(x: selection.shotX!, y: selection.shotY!) : nil
-                        shotEffects.effects[key] = AppliedShotEffect(
-                            timestamp: time, bounds: maskBounds,
-                            frameSize: CGSize(width: frame.width, height: frame.height),
-                            maskPNG: maskPNG, maskPixels: maskPixels, playerID: selection.playerID,
-                            playerName: selection.playerName,
-                            shotDescription: selection.shotDescription,
-                            shotLocation: location)
-                        message = "Effect saved for this attempt."
-                    }
-                    .disabled(maskBounds == nil || maskPNG == nil || maskPixels == nil || displayedTime != time || isFindingPerson)
-                }
             }
             .frame(maxWidth: .infinity, minHeight: previewSize.height, alignment: .topLeading)
         }
         .padding(20)
         .frame(minWidth: 720, minHeight: 320)
         .task(id: time) {
+            if !restoredSavedTime {
+                restoredSavedTime = true
+                if let saved = shotEffects.effects[effectKey],
+                   saved.timestamp >= selection.clipStart,
+                   saved.timestamp <= selection.attemptTime,
+                   saved.timestamp != time {
+                    time = saved.timestamp
+                    return
+                }
+            }
+            let saved = shotEffects.effects[effectKey]
+            if saved?.timestamp != time { shotEffects.effects.removeValue(forKey: effectKey) }
             maskRequestID = UUID()
             isFindingPerson = false
             maskOverlay = nil
@@ -187,11 +186,20 @@ struct ShotEffectView: View {
                 guard !Task.isCancelled else { return }
                 frame = image
                 displayedTime = requestedTime
+                if let saved, saved.timestamp == requestedTime,
+                   saved.frameSize == CGSize(width: image.width, height: image.height) {
+                    maskBounds = saved.bounds
+                    maskPNG = saved.maskPNG
+                    maskPixels = saved.maskPixels
+                    maskOverlay = PersonMask.overlayImage(from: saved.maskPixels,
+                                                          width: image.width, height: image.height)
+                }
             } catch {
                 guard !Task.isCancelled else { return }
                 message = "Could not load this frame: \(error.localizedDescription)"
             }
         }
+        .onDisappear { maskRequestID = UUID() }
     }
 
     private func findPerson(in frame: CGImage, at point: CGPoint) {
@@ -213,6 +221,7 @@ struct ShotEffectView: View {
                 maskBounds = result.bounds
                 maskPNG = result.maskPNG
                 maskPixels = result.maskPixels
+                saveEffect()
             } catch {
                 if maskRequestID == requestID, self.frame === frame {
                     message = error.localizedDescription
@@ -229,10 +238,49 @@ struct ShotEffectView: View {
             maskBounds,
             to: CGSize(width: width ?? maskBounds.width, height: height ?? maskBounds.height),
             in: CGSize(width: frame.width, height: frame.height))
+        saveEffect()
+    }
+
+    private func saveEffect() {
+        guard let maskBounds, let maskPNG, let maskPixels, let frame,
+              displayedTime == time else { return }
+        let location = (selection.shotX != nil && selection.shotY != nil)
+            ? CGPoint(x: selection.shotX!, y: selection.shotY!) : nil
+        shotEffects.effects[effectKey] = AppliedShotEffect(
+            timestamp: time, bounds: maskBounds,
+            frameSize: CGSize(width: frame.width, height: frame.height),
+            maskPNG: maskPNG, maskPixels: maskPixels, playerID: selection.playerID,
+            playerName: selection.playerName, shotDescription: selection.shotDescription,
+            shotLocation: location)
+        message = "Effect saved automatically."
     }
 }
 
 private enum PersonMask {
+    static func overlayImage(from pixels: Data, width: Int, height: Int) -> CGImage? {
+        guard width > 0, height > 0, pixels.count == width * height else { return nil }
+        var rgba = Data(count: width * height * 4)
+        rgba.withUnsafeMutableBytes { destination in
+            pixels.withUnsafeBytes { source in
+                guard let output = destination.baseAddress?.assumingMemoryBound(to: UInt8.self),
+                      let input = source.baseAddress?.assumingMemoryBound(to: UInt8.self) else { return }
+                for index in 0..<(width * height) {
+                    output[index * 4] = 0
+                    output[index * 4 + 1] = 220
+                    output[index * 4 + 2] = 255
+                    output[index * 4 + 3] = UInt8(Double(input[index]) * 150 / 255)
+                }
+            }
+        }
+        guard let provider = CGDataProvider(data: rgba as CFData) else { return nil }
+        return CGImage(width: width, height: height, bitsPerComponent: 8,
+                       bitsPerPixel: 32, bytesPerRow: width * 4,
+                       space: CGColorSpaceCreateDeviceRGB(),
+                       bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.last.rawValue),
+                       provider: provider, decode: nil, shouldInterpolate: false,
+                       intent: .defaultIntent)
+    }
+
     enum Failure: LocalizedError {
         case noPerson
         case unsupportedMask
