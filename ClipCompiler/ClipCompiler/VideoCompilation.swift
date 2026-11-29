@@ -5,6 +5,16 @@ import QuartzCore
 
 struct VideoCompilation {
     private static let boxScoreFadeSeconds = 0.45
+    private struct CropEffect {
+        let time: Double
+        let crop: CGRect
+        let frameSize: CGSize
+    }
+    private struct CropPlan {
+        let start: Double
+        let end: Double
+        let effects: [CropEffect]
+    }
 
     static func export(videoURL: URL, clips: [Clip], destination: URL,
                        title: String? = nil, subtitle: String? = nil,
@@ -35,10 +45,6 @@ struct VideoCompilation {
                   prepared.effect.timestamp >= clip.start,
                   prepared.effect.timestamp < clip.end else { return false }
             if let player, clip.attempts[key.attemptIndex].player != player { return false }
-            if square && !ShotEffectArea.containsBoundingBoxCenterInSquare(
-                prepared.effect.bounds, in: prepared.effect.frameSize) {
-                return false
-            }
             return true
         }
         let natural = try await videoTrack.load(.naturalSize)
@@ -79,8 +85,10 @@ struct VideoCompilation {
         var cursor = CMTime.zero
         var overlays: [(Double, ShotCaption)] = []
         var effectEvents: [(Double, PreparedShotEffect)] = []
+        var cropPlans: [CropPlan] = []
         for (index, clip) in selected.enumerated() {
             let clipCursor = cursor
+            var clipCropEffects: [CropEffect] = []
             let effects = clip.attempts.indices.compactMap { attemptIndex -> (ShotEffectKey, PreparedShotEffect)? in
                 let key = ShotEffectKey(clipID: clip.id, attemptIndex: attemptIndex)
                 guard let effect = activeEffects[key], freezeTracks[key] != nil,
@@ -96,6 +104,12 @@ struct VideoCompilation {
                     cursor = cursor + sourceRange.duration
                 }
                 effectEvents.append((cursor.seconds, prepared))
+                if square {
+                    clipCropEffects.append(CropEffect(time: cursor.seconds,
+                        crop: ShotEffectArea.squareCrop(containing: prepared.effect.bounds,
+                                                        in: prepared.effect.frameSize),
+                        frameSize: prepared.effect.frameSize))
+                }
                 try outputVideo.insertTimeRange(
                     CMTimeRange(start: .zero, duration: CMTime(seconds: freezeDuration, preferredTimescale: 600)),
                     of: freezeTracks[key]!, at: cursor)
@@ -107,6 +121,10 @@ struct VideoCompilation {
                 let sourceRange = CMTimeRange(start: sourceCursor, end: clipEnd)
                 try outputVideo.insertTimeRange(sourceRange, of: videoTrack, at: cursor)
                 cursor = cursor + sourceRange.duration
+            }
+            if square {
+                cropPlans.append(CropPlan(start: clipCursor.seconds, end: cursor.seconds,
+                                          effects: clipCropEffects))
             }
             overlays += clip.captions.filter {
                 $0.sourceTime >= clip.start && $0.sourceTime < clip.end &&
@@ -192,11 +210,32 @@ struct VideoCompilation {
             let layerInstruction = AVMutableVideoCompositionLayerInstruction(assetTrack: outputVideo)
             if square {
                 outputVideo.preferredTransform = .identity
-                let centered = transform.concatenating(CGAffineTransform(
-                    translationX: -rect.minX + (side - sourceSize.width) / 2,
-                    y: -rect.minY + (side - sourceSize.height) / 2
-                ))
-                layerInstruction.setTransform(centered, at: .zero)
+                func transformForCrop(_ crop: CGRect, frameSize: CGSize) -> CGAffineTransform {
+                    let x = crop.minX * sourceSize.width / frameSize.width
+                    let y = crop.minY * sourceSize.height / frameSize.height
+                    return transform.concatenating(CGAffineTransform(
+                        translationX: -rect.minX - x, y: -rect.minY - y))
+                }
+                let centered = ShotEffectArea.centeredSquareCrop(in: sourceSize)
+                let centerTransform = transformForCrop(centered, frameSize: sourceSize)
+                for plan in cropPlans {
+                    layerInstruction.setTransform(centerTransform,
+                        at: CMTime(seconds: plan.start, preferredTimescale: 60000))
+                    var previous = centerTransform
+                    var ready = plan.start
+                    for effect in plan.effects {
+                        let target = transformForCrop(effect.crop, frameSize: effect.frameSize)
+                        setSmoothCropRamp(on: layerInstruction, from: previous, to: target,
+                                          start: ready, end: effect.time)
+                        previous = target
+                        ready = effect.time + freezeDuration
+                    }
+                    if !plan.effects.isEmpty {
+                        setSmoothCropRamp(on: layerInstruction, from: previous, to: centerTransform,
+                                          start: ready,
+                                          end: min(plan.end, ready + shotEffectSettings.cropReturnDuration))
+                    }
+                }
             }
             instruction.layerInstructions = [layerInstruction]
             if let cardTrack {
@@ -324,7 +363,8 @@ struct VideoCompilation {
             for (time, prepared) in effectEvents {
                 ShotEffectRendering.add(prepared, at: time, to: parent, size: size,
                                         timelineDuration: cursor.seconds, settings: shotEffectSettings,
-                                        crop: square ? ShotEffectArea.centeredSquareCrop(
+                                        crop: square ? ShotEffectArea.squareCrop(
+                                            containing: prepared.effect.bounds,
                                             in: prepared.effect.frameSize) : nil)
             }
             if let endCard {
@@ -388,6 +428,33 @@ struct VideoCompilation {
             } else {
                 try FileManager.default.moveItem(at: stagedThumbnail, to: thumbnail)
             }
+        }
+    }
+
+    private static func setSmoothCropRamp(on layer: AVMutableVideoCompositionLayerInstruction,
+                                          from startTransform: CGAffineTransform,
+                                          to endTransform: CGAffineTransform,
+                                          start: Double, end: Double) {
+        let time: (Double) -> CMTime = { CMTime(seconds: $0, preferredTimescale: 60000) }
+        guard end > start else {
+            layer.setTransform(endTransform, at: time(end))
+            return
+        }
+        // Small linear ramps approximate an ease-in/ease-out pan in the export composition.
+        let steps = 12
+        func transform(at progress: Double) -> CGAffineTransform {
+            let eased = progress * progress * (3 - 2 * progress)
+            return CGAffineTransform(a: startTransform.a, b: startTransform.b,
+                                     c: startTransform.c, d: startTransform.d,
+                                     tx: startTransform.tx + (endTransform.tx - startTransform.tx) * eased,
+                                     ty: startTransform.ty + (endTransform.ty - startTransform.ty) * eased)
+        }
+        for step in 0..<steps {
+            let first = Double(step) / Double(steps)
+            let last = Double(step + 1) / Double(steps)
+            layer.setTransformRamp(fromStart: transform(at: first), toEnd: transform(at: last),
+                timeRange: CMTimeRange(start: time(start + (end - start) * first),
+                                       end: time(start + (end - start) * last)))
         }
     }
 

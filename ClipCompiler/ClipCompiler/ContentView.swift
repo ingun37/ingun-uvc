@@ -293,18 +293,6 @@ private final class EditorModel {
             let shortDate = dateText.components(separatedBy: ",").first?
                 .trimmingCharacters(in: .whitespacesAndNewlines) ?? dateText
             for group in groups {
-                for clip in group.clips {
-                    for index in clip.attempts.indices where clip.attempts[index].player == group.key {
-                        let key = ShotEffectKey(clipID: clip.id, attemptIndex: index)
-                        guard let effect = prepared[key]?.effect,
-                              !ShotEffectArea.containsBoundingBoxCenterInSquare(effect.bounds,
-                                                                                in: effect.frameSize) else { continue }
-                        let detail = "\(group.name), attempt \(index + 1): per-player shot effect skipped because its bounding box center is outside the square crop."
-                        warnings.append(detail)
-                        print("[ClipCompiler] \(detail)")
-                    }
-                }
-                effectWarnings = warnings
                 let safeName = group.name.replacingOccurrences(of: #"[^\p{L}\p{N}._ -]"#,
                     with: "_", options: .regularExpression).trimmingCharacters(in: .whitespacesAndNewlines)
                 let team = String(group.key.split(separator: "|", maxSplits: 1,
@@ -378,6 +366,7 @@ struct ContentView: View {
     @State private var dateInput = ""
     @State private var ellipseSizeInput = String(ShotEffectSettings.defaults.ellipseWidthMultiplier)
     @State private var effectDurationInput = String(ShotEffectSettings.defaults.duration)
+    @State private var cropReturnDurationInput = String(ShotEffectSettings.defaults.cropReturnDuration)
     @State private var mergeDurationInput = "6"
     @State private var previewSpeed = 4.0
     @State private var selectedPlayerKey: String?
@@ -528,8 +517,16 @@ struct ContentView: View {
                 Text("seconds")
                     .font(.caption).foregroundStyle(.secondary)
             }
+            HStack {
+                Text("Crop return duration").frame(width: 230, alignment: .leading)
+                TextField("Seconds", text: $cropReturnDurationInput)
+                    .textFieldStyle(.roundedBorder)
+                    .frame(width: 110)
+                Text("seconds after the last shot effect in a clip")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             if shotEffectSettingsInput == nil {
-                Text("Use an ellipse size from 0.1 to 10 and a duration from 0.3 to 30 seconds.")
+                Text("Use an ellipse size from 0.1 to 10, an effect duration from 0.3 to 30 seconds, and a crop return duration from 0.1 to 5 seconds.")
                     .font(.caption).foregroundStyle(.orange)
             }
             HStack {
@@ -567,6 +564,7 @@ struct ContentView: View {
         .onChange(of: dateInput) { _, _ in prepareIfReady() }
         .onChange(of: ellipseSizeInput) { _, _ in prepareIfReady() }
         .onChange(of: effectDurationInput) { _, _ in prepareIfReady() }
+        .onChange(of: cropReturnDurationInput) { _, _ in prepareIfReady() }
         .onChange(of: mergeDurationInput) { _, _ in prepareIfReady() }
     }
 
@@ -587,7 +585,8 @@ struct ContentView: View {
     }
 
     private var shotEffectSettingsInput: ShotEffectSettings? {
-        ShotEffectSettings.parse(ellipseSize: ellipseSizeInput, duration: effectDurationInput)
+        ShotEffectSettings.parse(ellipseSize: ellipseSizeInput, duration: effectDurationInput,
+                                 cropReturnDuration: cropReturnDurationInput)
     }
 
     private struct PlayerAttemptEntry: Identifiable {

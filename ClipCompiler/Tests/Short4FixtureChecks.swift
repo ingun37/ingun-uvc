@@ -17,6 +17,18 @@ struct Short4FixtureChecks {
         let videoTrack = try await asset.loadTracks(withMediaType: .video).first!
         let sourceSize = try await videoTrack.load(.naturalSize)
         precondition(sourceSize == CGSize(width: 1920, height: 1080))
+        let centerCrop = ShotEffectArea.centeredSquareCrop(in: sourceSize)
+        precondition(centerCrop.minX == 420)
+        let leftCrop = ShotEffectArea.squareCrop(
+            containing: CGRect(x: 40, y: 300, width: 100, height: 200), in: sourceSize)
+        let rightCrop = ShotEffectArea.squareCrop(
+            containing: CGRect(x: 1780, y: 300, width: 100, height: 200), in: sourceSize)
+        precondition(leftCrop.minX == 0 && rightCrop.maxX == sourceSize.width)
+        precondition(leftCrop.contains(CGPoint(x: 40, y: 300)))
+        precondition(rightCrop.contains(CGPoint(x: 1880, y: 500)))
+        precondition(ShotEffectArea.squareCrop(
+            containing: CGRect(x: 800, y: 300, width: 100, height: 200),
+            in: sourceSize) == centerCrop)
         let sourceAudio = try await asset.loadTracks(withMediaType: .audio)
         precondition(!sourceAudio.isEmpty)
 
@@ -75,6 +87,31 @@ struct Short4FixtureChecks {
             precondition(image.pixelsWide == image.pixelsHigh && image.pixelsWide > 0)
         }
         print("Fixture compilation, four player videos, audio, box scores, and thumbnails passed")
+
+        let effectClip = Clip(start: 2, end: 10, descriptions: ["two effects"], attempts: [
+            ClipAttempt(sourceTime: 4, text: nil, location: nil, player: "TEST|Player"),
+            ClipAttempt(sourceTime: 7, text: nil, location: nil, player: "TEST|Player"),
+        ], players: ["TEST|Player"])
+        let effectBounds = [CGRect(x: 40, y: 300, width: 100, height: 200),
+                            CGRect(x: 1780, y: 300, width: 100, height: 200)]
+        var effects: [ShotEffectKey: PreparedShotEffect] = [:]
+        for index in effectBounds.indices {
+            let effect = AppliedShotEffect(timestamp: effectClip.attempts[index].sourceTime,
+                bounds: effectBounds[index], frameSize: sourceSize, maskPNG: Data(),
+                maskPixels: Data(count: Int(sourceSize.width * sourceSize.height)),
+                playerID: nil, playerName: "Player", shotDescription: "miss",
+                shotLocation: nil)
+            effects[ShotEffectKey(clipID: effectClip.id, attemptIndex: index)] =
+                PreparedShotEffect(effect: effect, stats: LocalShotStats(makes: 1, attempts: 20),
+                                   spotLabel: "left wing")
+        }
+        let twoEffectOutput = outputDirectory.appending(path: "two-effects.mp4")
+        try await VideoCompilation.export(videoURL: video, clips: [effectClip],
+            destination: twoEffectOutput, title: "Player", player: "TEST|Player", square: true,
+            shotEffects: effects)
+        let twoEffectDuration = try await AVURLAsset(url: twoEffectOutput).load(.duration).seconds
+        precondition(abs(twoEffectDuration - 12) < 0.1)
+        print("Two edge shot effects in one square clip passed")
     }
 
     private static func checkVideo(_ url: URL, square: Bool, audio: Bool) async throws {

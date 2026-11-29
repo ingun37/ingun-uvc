@@ -28,15 +28,20 @@ struct PreparedShotEffect: Sendable {
 struct ShotEffectSettings: Codable, Hashable, Sendable {
     let ellipseWidthMultiplier: Double
     let duration: Double
+    let cropReturnDuration: Double
 
-    static let defaults = Self(ellipseWidthMultiplier: 4.0, duration: 2.0)
+    static let defaults = Self(ellipseWidthMultiplier: 4.0, duration: 2.0,
+                               cropReturnDuration: 0.5)
 
-    static func parse(ellipseSize: String, duration: String) -> Self? {
+    static func parse(ellipseSize: String, duration: String, cropReturnDuration: String) -> Self? {
         guard let size = Double(ellipseSize.trimmingCharacters(in: .whitespacesAndNewlines)),
               let seconds = Double(duration.trimmingCharacters(in: .whitespacesAndNewlines)),
-              size.isFinite, seconds.isFinite,
-              (0.1...10).contains(size), (0.3...30).contains(seconds) else { return nil }
-        return Self(ellipseWidthMultiplier: size, duration: seconds)
+              let returnSeconds = Double(cropReturnDuration.trimmingCharacters(in: .whitespacesAndNewlines)),
+              size.isFinite, seconds.isFinite, returnSeconds.isFinite,
+              (0.1...10).contains(size), (0.3...30).contains(seconds),
+              (0.1...5).contains(returnSeconds) else { return nil }
+        return Self(ellipseWidthMultiplier: size, duration: seconds,
+                    cropReturnDuration: returnSeconds)
     }
 }
 
@@ -51,11 +56,30 @@ enum ShotEffectArea {
                       width: side, height: side)
     }
 
-    static func containsBoundingBoxCenterInSquare(_ bounds: CGRect, in frameSize: CGSize) -> Bool {
-        let crop = centeredSquareCrop(in: frameSize)
-        return crop.width > 0 && bounds.width > 0 && bounds.height > 0 &&
-            bounds.midX >= crop.minX && bounds.midX <= crop.maxX &&
-            bounds.midY >= crop.minY && bounds.midY <= crop.maxY
+    static func squareCrop(containing bounds: CGRect, in frameSize: CGSize) -> CGRect {
+        let center = centeredSquareCrop(in: frameSize)
+        guard center.width > 0, bounds.width > 0, bounds.height > 0,
+              bounds.minX.isFinite, bounds.maxX.isFinite,
+              bounds.minY.isFinite, bounds.maxY.isFinite else { return center }
+        let side = center.width
+        func origin(_ lower: CGFloat, _ upper: CGFloat, _ centered: CGFloat,
+                    _ frameLength: CGFloat) -> CGFloat {
+            let padding = min(side * 0.06, max(0, (side - (upper - lower)) / 2))
+            let proposed: CGFloat
+            if upper - lower > side {
+                proposed = (lower + upper - side) / 2
+            } else if lower - padding < centered {
+                proposed = lower - padding
+            } else if upper + padding > centered + side {
+                proposed = upper + padding - side
+            } else {
+                proposed = centered
+            }
+            return min(max(0, proposed), frameLength - side)
+        }
+        return CGRect(x: origin(bounds.minX, bounds.maxX, center.minX, frameSize.width),
+                      y: origin(bounds.minY, bounds.maxY, center.minY, frameSize.height),
+                      width: side, height: side)
     }
 
     static func ellipse(atBottomOf bounds: CGRect, in frameSize: CGSize,
