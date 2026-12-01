@@ -49,24 +49,52 @@
     position: absolute;
     z-index: 3;
     left: 50%;
-    top: 50%;
+    top: 10%;
     transform: translate(-50%, -50%);
-    color: rgb(247, 239, 190);
-    font-family: var(--date-font-family);
-    font-size: var(--date-font-size);
+
+
+    font-size: 150px;
+    font-weight: 600;
+    white-space: nowrap;
+    font-family: "Zen Tokyo Zoo", system-ui;
+    background: linear-gradient(21deg, rgba(205, 93, 254, 1) 0%, rgba(255, 229, 28, 1) 38%, rgba(247, 239, 190, 1) 62%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+    color: transparent;
+    filter: drop-shadow(0 3px 12px black) drop-shadow(0 0 3px black);
+}
+
+.thumbnail__text {
+    position: absolute;
+    z-index: 3;
+    left: 51%;
+    bottom: -12%;
+    transform: translate(-50%, -50%);
+
+    font-size: 7.8em;
     font-weight: 800;
     white-space: nowrap;
-    text-shadow: 0 3px 12px black, 0 0 3px black;
+    font-family: var(--date-font-family);
+    background: linear-gradient(21deg, rgba(205, 93, 254, 1) 20%, rgba(255, 229, 28, 1) 60%, rgba(247, 239, 190, 1) 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+    color: transparent;
+    filter: drop-shadow(0 3px 12px black) drop-shadow(0 0 3px black);
 }
 
 .thumbnail__brick--home {
-    left: var(--brick-home-left-margin);
+    left: -1.5em;
     bottom: var(--brick-home-bottom-margin);
+    scale: 0.7;
+    rotate: 10deg;
 }
 
 .thumbnail__brick--away {
-    right: var(--brick-away-right-margin);
-    bottom: var(--brick-away-bottom-margin);
+    right: -2em;
+    bottom: -2em;
+    scale: 0.66;
 }
 
 .left-shade {

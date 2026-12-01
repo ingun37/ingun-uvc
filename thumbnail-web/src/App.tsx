@@ -1,27 +1,27 @@
 import './App.css'
 import * as Icons from 'Icons'
 import BrickHome from "./assets/brick-home.png"
-import BrickAway from "./assets/brick-away.png"
+import BrickAway from "./assets/brick-away-new.png"
 
 const DEFAULT_HOME = 'DAL'
 const DEFAULT_AWAY = 'CLE'
-const DEFAULT_BACKGROUND = 'sample-bg.jpg'
+const DEFAULT_BACKGROUND = 'sample-bg-2.png'
 const DEFAULT_DATE = 'Jan 1, 1970'
 
 // Change these to adjust the centered date.
-const DATE_FONT_FAMILY = 'Arial, sans-serif'
-const DATE_FONT_SIZE = 64
+const DATE_FONT_FAMILY = 'Monoton'
+const DATE_FONT_SIZE = 100
 
 // Change these values to adjust both logos without editing the layout rules.
 const LOGO_SIZE = 396
 const LOGO_HOME_TOP_MARGIN = 80
-const LOGO_HOME_LEFT_MARGIN = 30
+const LOGO_HOME_LEFT_MARGIN = 0
 const LOGO_AWAY_TOP_MARGIN = 80
-const LOGO_AWAY_RIGHT_MARGIN = 30
-const BRICK_HOME_BOTTOM_MARGIN = 120
-const BRICK_HOME_LEFT_MARGIN = 12
-const BRICK_AWAY_BOTTOM_MARGIN = 120
-const BRICK_AWAY_RIGHT_MARGIN = 24
+const LOGO_AWAY_RIGHT_MARGIN = 0
+const BRICK_HOME_BOTTOM_MARGIN = 0
+const BRICK_HOME_LEFT_MARGIN = 0
+const BRICK_AWAY_BOTTOM_MARGIN = 0
+const BRICK_AWAY_RIGHT_MARGIN = 0
 
 type Team = keyof typeof Icons
 
@@ -63,7 +63,9 @@ function App() {
 
             <div className="left-shade"></div>
             <div className="right-shade"></div>
-            <div className="thumbnail__date">{date}</div>
+            <div className="thumbnail__date">{date.toLowerCase()}</div>
+            <div className="thumbnail__text">EVERY MISS</div>
+
         </main>
     )
 }
