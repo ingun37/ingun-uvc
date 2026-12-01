@@ -5,6 +5,10 @@ import Observation
 import SwiftUI
 import UniformTypeIdentifiers
 
+private enum MergeDuration {
+    static let defaultValue = 7.0
+}
+
 private enum TeamNames {
     static let teamLongNames: [String: String] = [
         "ATL": "Hawks",
@@ -91,7 +95,7 @@ private final class EditorModel {
     var exportedPlayerStats: [PlayerFieldGoalStats] = []
     var effectWarnings: [String] = []
     var shotEffectSettings: ShotEffectSettings = .defaults
-    var mergeDuration = 6.0
+    var mergeDuration = MergeDuration.defaultValue
     private var files: [InputKind: FileAccess] = [:]
 
     var videoURL: URL? { files[.video]?.url }
@@ -367,7 +371,7 @@ struct ContentView: View {
     @State private var ellipseSizeInput = String(ShotEffectSettings.defaults.ellipseWidthMultiplier)
     @State private var effectDurationInput = String(ShotEffectSettings.defaults.duration)
     @State private var cropReturnDurationInput = String(ShotEffectSettings.defaults.cropReturnDuration)
-    @State private var mergeDurationInput = "6"
+    @State private var mergeDurationInput = String(MergeDuration.defaultValue)
     @State private var previewSpeed = 4.0
     @State private var selectedPlayerKey: String?
     @State private var selectedAttemptIndex = 0
@@ -547,7 +551,7 @@ struct ContentView: View {
                 Button(model.isBusy ? "Reading files…" : "Next") {
                     guard let settings = shotEffectSettingsInput else { return }
                     model.shotEffectSettings = settings
-                    model.mergeDuration = mergeDurationValue ?? 6
+                    model.mergeDuration = mergeDurationValue ?? MergeDuration.defaultValue
                     didAutoPrepare = true
                     if gameDate == nil {
                         model.gameDate = PlayerAttemptFetcher.inputGameDate(dateInput)
