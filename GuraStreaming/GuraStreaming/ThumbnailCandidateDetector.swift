@@ -1,7 +1,7 @@
 import AVFoundation
+import AppKit
 import CoreImage
 import CoreML
-import AppKit
 
 /// A recording-only, low-frequency consumer. The capture callback only swaps a retained frame.
 nonisolated final class ThumbnailCandidateDetector: @unchecked Sendable {
@@ -14,14 +14,12 @@ nonisolated final class ThumbnailCandidateDetector: @unchecked Sendable {
     private var origin: CMTime?
     private var directory: URL?
     private var log: [Candidate] = []
-    private var imageModel: MLModel?
-    private var positiveEmbeddings: [[Double]] = []
-    private var negativeEmbeddings: [[Double]] = []
-    private var positivePrompts: [String] = []
-    private var negativePrompts: [String] = []
+    private var model: MLModel?
     private let context = CIContext(options: [.useSoftwareRenderer: false])
 
     private static let interval = 5.0
+    private static let threshold = 0.65
+
     func start(for movieURL: URL) {
         lock.lock()
         active = true
@@ -55,7 +53,6 @@ nonisolated final class ThumbnailCandidateDetector: @unchecked Sendable {
         if shouldSchedule { queue.async { [self] in process() } }
     }
 
-    /// Runs after all queued inference and image writes, including an in-flight frame.
     func stopAccepting() {
         lock.lock()
         active = false
@@ -71,21 +68,11 @@ nonisolated final class ThumbnailCandidateDetector: @unchecked Sendable {
                 guard let directory else { throw ThumbnailError.noDirectory }
                 try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
                 let csv = directory.appendingPathComponent("log.csv")
-                let rows = ["video_timestamp,image_path,positive_score,positive_prompt,negative_score,negative_prompt,score_margin,top_1,top_2,top_3,top_4,top_5,bottom_1,bottom_2,bottom_3,bottom_4,bottom_5"]
+                let rows = ["video_timestamp,image_path,positive_probability,threshold"]
                     + log.map { candidate in
-                        let ranked = candidate.allScores.sorted { $0.score > $1.score }
-                        let top = ranked.prefix(5).map(rankedField)
-                        let bottom = ranked.suffix(5).reversed().map(rankedField)
-                        let columns = [candidate.timestamp,
-                                       csvField(candidate.url.path),
-                                       scoreField(candidate.positive.score),
-                                       csvField(candidate.positive.prompt),
-                                       scoreField(candidate.negative.score),
-                                       csvField(candidate.negative.prompt),
-                                       scoreField(candidate.positive.score - candidate.negative.score)]
-                            + top + Array(repeating: "", count: 5 - top.count)
-                            + bottom + Array(repeating: "", count: 5 - bottom.count)
-                        return columns.joined(separator: ",")
+                        [candidate.timestamp, csvField(candidate.url.path),
+                         scoreField(candidate.probability), scoreField(Self.threshold)]
+                            .joined(separator: ",")
                     }
                 try (rows.joined(separator: "\n") + "\n").write(to: csv, atomically: true, encoding: .utf8)
                 completion(.success(csv))
@@ -100,20 +87,11 @@ nonisolated final class ThumbnailCandidateDetector: @unchecked Sendable {
         if item == nil { running = false }
         lock.unlock()
         guard let (frame, time) = item else { return }
-        if imageModel != nil, !positiveEmbeddings.isEmpty, !negativeEmbeddings.isEmpty {
+        if model != nil {
             do {
-                let image = try embedding(for: frame)
-                let positiveScores = try scores(for: image, embeddings: positiveEmbeddings,
-                                                prompts: positivePrompts, group: "positive")
-                let negativeScores = try scores(for: image, embeddings: negativeEmbeddings,
-                                                prompts: negativePrompts, group: "negative")
-                guard let good = positiveScores.max(by: { $0.score < $1.score }),
-                      let bad = negativeScores.max(by: { $0.score < $1.score }) else {
-                    throw ThumbnailError.invalidOutput
-                }
-                if good.score > bad.score {
-                    try save(frame, at: time, positive: good, negative: bad,
-                             allScores: positiveScores + negativeScores)
+                let probability = try classify(frame)
+                if probability >= Self.threshold {
+                    try save(frame, at: time, probability: probability)
                 }
             } catch { print("Thumbnail frame analysis failed: \(error.localizedDescription)") }
         }
@@ -121,69 +99,36 @@ nonisolated final class ThumbnailCandidateDetector: @unchecked Sendable {
     }
 
     private func prepareModel() throws {
-        guard imageModel == nil else { return }
-        let config = MLModelConfiguration()
-        config.computeUnits = .cpuAndNeuralEngine
-        guard let imageURL = Bundle.main.url(forResource: "clip-image", withExtension: "mlmodelc"),
-              let promptsURL = Bundle.main.url(forResource: "clip-prompts", withExtension: "json") else {
+        guard model == nil else { return }
+        guard let url = Bundle.main.url(forResource: "ThumbnailClassifier", withExtension: "mlmodelc") else {
             throw ThumbnailError.missingModel
         }
-        let prompts = try JSONDecoder().decode(PromptEmbeddings.self, from: Data(contentsOf: promptsURL))
-        guard !prompts.positive.isEmpty, !prompts.negative.isEmpty,
-              prompts.positive.count == prompts.positivePrompts.count,
-              prompts.negative.count == prompts.negativePrompts.count,
-              (prompts.positive + prompts.negative).allSatisfy({ $0.count == 512 }) else {
-            throw ThumbnailError.invalidOutput
-        }
-        positiveEmbeddings = prompts.positive
-        negativeEmbeddings = prompts.negative
-        positivePrompts = prompts.positivePrompts
-        negativePrompts = prompts.negativePrompts
-        imageModel = try MLModel(contentsOf: imageURL, configuration: config)
+        let config = MLModelConfiguration()
+        config.computeUnits = .cpuAndNeuralEngine
+        model = try MLModel(contentsOf: url, configuration: config)
     }
 
-    private func embedding(for frame: CVPixelBuffer) throws -> [Double] {
-        guard let imageModel else { throw ThumbnailError.missingModel }
+    private func classify(_ frame: CVPixelBuffer) throws -> Double {
+        guard let model else { throw ThumbnailError.missingModel }
         let source = CIImage(cvPixelBuffer: frame)
-        let side = min(source.extent.width, source.extent.height)
-        let crop = source.cropped(to: CGRect(x: source.extent.midX - side / 2,
-                                             y: source.extent.midY - side / 2,
-                                             width: side, height: side))
-        let resized = crop.transformed(by: CGAffineTransform(translationX: -crop.extent.minX, y: -crop.extent.minY))
-            .transformed(by: CGAffineTransform(scaleX: 224 / side, y: 224 / side))
+        let extent = source.extent
+        let resized = source.transformed(by: CGAffineTransform(translationX: -extent.minX, y: -extent.minY))
+            .transformed(by: CGAffineTransform(scaleX: 224 / extent.width, y: 224 / extent.height))
         var input: CVPixelBuffer?
-        let status = CVPixelBufferCreate(kCFAllocatorDefault, 224, 224, kCVPixelFormatType_32BGRA, nil, &input)
+        let status = CVPixelBufferCreate(kCFAllocatorDefault, 224, 224,
+                                         kCVPixelFormatType_32BGRA, nil, &input)
         guard status == kCVReturnSuccess, let input else { throw ThumbnailError.pixelBuffer }
         context.render(resized, to: input)
-        let tensor = try MLMultiArray(shape: [1, 3, 224, 224], dataType: .float32)
-        CVPixelBufferLockBaseAddress(input, .readOnly)
-        defer { CVPixelBufferUnlockBaseAddress(input, .readOnly) }
-        guard let pixels = CVPixelBufferGetBaseAddress(input) else { throw ThumbnailError.pixelBuffer }
-        let stride = CVPixelBufferGetBytesPerRow(input)
-        let values = tensor.dataPointer.bindMemory(to: Float.self, capacity: 3 * 224 * 224)
-        let mean: [Float] = [0.48145466, 0.4578275, 0.40821073]
-        let deviation: [Float] = [0.26862954, 0.26130258, 0.27577711]
-        for y in 0..<224 {
-            let row = pixels.advanced(by: y * stride).assumingMemoryBound(to: UInt8.self)
-            for x in 0..<224 {
-                let pixel = x * 4
-                let index = y * 224 + x
-                for channel in 0..<3 {
-                    let component = Float(row[pixel + 2 - channel]) / 255
-                    values[channel * 224 * 224 + index] = (component - mean[channel]) / deviation[channel]
-                }
-            }
-        }
-        let result = try imageModel.prediction(from: MLDictionaryFeatureProvider(dictionary: ["image": tensor]))
-        guard let vector = result.featureValue(for: "embedding")?.multiArrayValue else {
-            throw ThumbnailError.invalidOutput
-        }
-        return normalized(vector)
+        let features = try MLDictionaryFeatureProvider(dictionary: ["image": input])
+        let prediction = try model.prediction(from: features)
+        guard let output = prediction.featureValue(for: "logit")?.multiArrayValue,
+              output.count == 1 else { throw ThumbnailError.invalidOutput }
+        let logit = output[0].doubleValue
+        guard logit.isFinite else { throw ThumbnailError.invalidOutput }
+        return logit >= 0 ? 1 / (1 + exp(-logit)) : exp(logit) / (1 + exp(logit))
     }
 
-    private func save(_ frame: CVPixelBuffer, at time: CMTime,
-                      positive: PromptScore, negative: PromptScore,
-                      allScores: [PromptScore]) throws {
+    private func save(_ frame: CVPixelBuffer, at time: CMTime, probability: Double) throws {
         guard let directory else { throw ThumbnailError.noDirectory }
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let seconds = max(0, time.seconds)
@@ -197,39 +142,12 @@ nonisolated final class ThumbnailCandidateDetector: @unchecked Sendable {
             throw ThumbnailError.jpeg
         }
         try jpeg.write(to: url, options: .atomic)
-        log.append(Candidate(timestamp: stamp, url: url, positive: positive,
-                             negative: negative, allScores: allScores))
-        print("Thumbnail candidate at \(stamp)s: \(url.path) (\(positive.prompt): \(scoreField(positive.score)); \(negative.prompt): \(scoreField(negative.score)))")
-    }
-
-    private func normalized(_ array: MLMultiArray) -> [Double] {
-        let values = (0..<array.count).map { array[$0].doubleValue }
-        let length = sqrt(values.reduce(0) { $0 + $1 * $1 })
-        return length > 0 ? values.map { $0 / length } : values
-    }
-
-    private func similarity(_ a: [Double], _ b: [Double]) -> Double {
-        zip(a, b).reduce(0) { $0 + $1.0 * $1.1 }
-    }
-
-    private func scores(for image: [Double], embeddings: [[Double]], prompts: [String],
-                        group: String) throws -> [PromptScore] {
-        var scores: [PromptScore] = []
-        for (embedding, prompt) in zip(embeddings, prompts) {
-            let score = similarity(image, embedding)
-            guard score.isFinite else { throw ThumbnailError.invalidOutput }
-            scores.append(PromptScore(group: group, prompt: prompt, score: score))
-        }
-        guard !scores.isEmpty else { throw ThumbnailError.invalidOutput }
-        return scores
+        log.append(Candidate(timestamp: stamp, url: url, probability: probability))
+        print("Thumbnail candidate at \(stamp)s: \(url.path) (probability: \(scoreField(probability)))")
     }
 
     private func scoreField(_ score: Double) -> String {
         String(format: "%.6f", locale: Locale(identifier: "en_US_POSIX"), score)
-    }
-
-    private func rankedField(_ score: PromptScore) -> String {
-        csvField("\(score.group): \(score.prompt) (\(scoreField(score.score)))")
     }
 
     private func csvField(_ value: String) -> String {
@@ -237,25 +155,10 @@ nonisolated final class ThumbnailCandidateDetector: @unchecked Sendable {
     }
 }
 
-nonisolated private struct PromptScore {
-    let group: String
-    let prompt: String
-    let score: Double
-}
-
 nonisolated private struct Candidate {
     let timestamp: String
     let url: URL
-    let positive: PromptScore
-    let negative: PromptScore
-    let allScores: [PromptScore]
-}
-
-nonisolated private struct PromptEmbeddings: Decodable {
-    let positive: [[Double]]
-    let negative: [[Double]]
-    let positivePrompts: [String]
-    let negativePrompts: [String]
+    let probability: Double
 }
 
 private enum ThumbnailError: LocalizedError {
@@ -263,8 +166,8 @@ private enum ThumbnailError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .noDirectory: "Thumbnail output directory is unavailable."
-        case .missingModel: "The CLIP Core ML model or prompt embeddings are missing from the app bundle."
-        case .invalidOutput: "CLIP returned an invalid embedding."
+        case .missingModel: "The thumbnail classifier is missing from the app bundle."
+        case .invalidOutput: "The thumbnail classifier returned an invalid score."
         case .pixelBuffer: "Could not allocate a thumbnail model input."
         case .jpeg: "Could not encode the thumbnail candidate as JPEG."
         }

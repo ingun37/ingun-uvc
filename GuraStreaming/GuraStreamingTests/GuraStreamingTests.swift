@@ -15,7 +15,7 @@ struct GuraStreamingTests {
         let csv = try result.get()
         #expect(csv.path == root.appendingPathComponent("sample-thumbnail-candidates/log.csv").path)
         #expect(try String(contentsOf: csv, encoding: .utf8)
-                == "video_timestamp,image_path,positive_score,positive_prompt,negative_score,negative_prompt,score_margin,top_1,top_2,top_3,top_4,top_5,bottom_1,bottom_2,bottom_3,bottom_4,bottom_5\n")
+                == "video_timestamp,image_path,positive_probability,threshold\n")
     }
 
     @Test func frozenVideoTriggersTwoSecondTimeout() async throws {

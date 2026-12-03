@@ -14,12 +14,14 @@ struct UpcomingImage: Identifiable {
     var files: [URL] = []
     var index = 0
     var image: NSImage?
+    var feedback: String?
     var upcoming: [UpcomingImage] = []
     var error: String?
     var positiveCount = 0
     var negativeCount = 0
     private var known = Set<String>()
     private let fm = FileManager.default
+    private var feedbackTask: Task<Void, Never>?
     private let imageExtensions: Set<String> = ["jpg", "jpeg", "png", "heic", "heif", "tif", "tiff", "bmp", "webp"]
 
     func pickInput() { pickFolder { input = $0; reload() } }
@@ -33,6 +35,8 @@ struct UpcomingImage: Identifiable {
     }
 
     func reload() {
+        feedbackTask?.cancel()
+        feedback = nil
         files = []; index = 0; image = nil; upcoming = []; error = nil
         guard let input, let output else { return }
         do {
@@ -96,7 +100,7 @@ struct UpcomingImage: Identifiable {
     }
 
     func label(_ value: String) {
-        guard let output, image != nil, index < files.count else { return }
+        guard let output, image != nil, index < files.count, feedback == nil else { return }
         do {
             let file = files[index]
             let data = try Data(contentsOf: file)
@@ -108,9 +112,15 @@ struct UpcomingImage: Identifiable {
                 known.insert(digest)
                 if value == "positive" { positiveCount += 1 } else { negativeCount += 1 }
             }
-            index += 1
             error = nil
-            advance()
+            feedback = value
+            feedbackTask = Task { [weak self] in
+                try? await Task.sleep(for: .milliseconds(200))
+                guard let self, !Task.isCancelled else { return }
+                self.feedback = nil
+                self.index += 1
+                self.advance()
+            }
         } catch { self.error = "Could not save label: \(error.localizedDescription)" }
     }
 }
@@ -129,6 +139,11 @@ struct ContentView: View {
                         .resizable()
                         .scaledToFit()
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 6)
+                                .strokeBorder(session.feedback == "positive" ? .green : .red, lineWidth: 9)
+                                .opacity(session.feedback == nil ? 0 : 1)
+                        }
                     VStack(alignment: .leading, spacing: 10) {
                         Text("Up next").font(.headline)
                         ForEach(session.upcoming) { item in
@@ -161,7 +176,7 @@ struct ContentView: View {
                 Spacer()
                 Text("\(min(session.index + 1, session.files.count)) / \(session.files.count)").monospacedDigit()
             }
-            .disabled(session.image == nil)
+            .disabled(session.image == nil || session.feedback != nil)
         }
         .padding(20)
         .frame(minWidth: 1000, minHeight: 640)

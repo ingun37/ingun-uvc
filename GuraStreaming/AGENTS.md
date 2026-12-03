@@ -52,20 +52,13 @@ required. Prefer clear resource ownership and keep capture callbacks short.
   256 × 144 pixel grid. It shares the preview device, command queue, and texture
   cache, holds one latest waiting frame, and uses sample timestamps for the
   countdown. Small codec differences are tolerated.
-- `GuraStreaming/ThumbnailCandidateDetector.swift`: recording-only CLIP
-  image/text scoring on the Neural Engine. A background queue analyzes at most
-  one frame every five seconds using one latest-frame slot, writes candidate
-  JPEGs to a recording-specific folder, and writes `log.csv` after queued work
-  finishes. The CSV includes the top positive and negative descriptions, their
-  cosine scores, the score margin, and five highest and lowest ranked prompts.
-  An MIT-licensed CLIP image encoder and generated text embeddings are bundled
-  with the app; the model license is in the project root. The image model and
-  generated `clip-prompts.json` are git-ignored. Before building, run
-  `GuraStreaming/Tools/download-clip-image-model`, copy
-  `GuraStreaming/Tools/clip-labels.example.json` to the ignored
-  `GuraStreaming/Tools/clip-labels.json`, and run
-  `GuraStreaming/Tools/regenerate-clip-prompts`. Edit the labels file and rerun
-  the generator to refresh the embeddings.
+- `GuraStreaming/ThumbnailCandidateDetector.swift`: recording-only binary
+  Core ML thumbnail classification on the CPU or Neural Engine. A background
+  queue analyzes at most one full frame every five seconds using one latest-frame
+  slot. A probability of at least 0.65 saves a candidate JPEG. `log.csv` records
+  its timestamp, path, probability, and threshold. The trained model is bundled
+  from `GuraStreaming/Models/ThumbnailClassifier.mlpackage`; training code and
+  the evaluation report live in `../thumbnail_candidate_classifier/`.
 - `GuraStreaming/AudioLevelMeter.swift`: audio callback retains only the latest
   waiting sample. A utility queue computes RMS, reports sound to the silence
   detector, and publishes UI updates at most 20 times per second.

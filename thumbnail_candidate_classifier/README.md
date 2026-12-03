@@ -24,11 +24,24 @@ python3.13 -m venv .venv313
 ```
 
 Training writes `runs/baseline/best.pt` and `report.json`. Export writes
-`runs/baseline/ThumbnailClassifier.mlpackage`. The Core ML output is a **logit**:
+`runs/baseline/ThumbnailClassifier.mlpackage`. The Core ML output named `logit`
+is a **logit**:
 apply sigmoid, then compare with `validation_threshold` in `report.json`.
 The input is 224 × 224 RGB, resized with bilinear interpolation directly from
 the full frame. Core ML
 normalizes the image input internally.
+
+## GuraStreaming integration contract
+
+- Bundle `ThumbnailClassifier.mlpackage` as a Core ML model resource.
+- Resize each sampled **full frame** to 224 × 224 RGB using bilinear filtering;
+  do not use the old CLIP center crop or channel normalization.
+- Read the scalar `logit` output, apply sigmoid, and save the candidate when
+  the probability is at least the `validation_threshold` in `report.json`.
+- Keep the existing five-second sampling and recording-specific JPEG folder.
+
+`data/` and `runs/` are gitignored. Back up the dataset and trained package
+outside this project before deleting or resetting its folder.
 
 The default stratified 80/10/10 split is by image because the collector stores
 only content-hash filenames. Nearby video frames can leak across splits, so

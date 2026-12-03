@@ -1,5 +1,10 @@
 # Thumbnail candidate model
 
+This document describes the retired CLIP prompt model. GuraStreaming now uses
+`GuraStreaming/Models/ThumbnailClassifier.mlpackage`, trained by
+`../thumbnail_candidate_classifier/`. The scripts below are retained only for
+reproducing the earlier approach.
+
 `GuraStreaming/Models/clip-image.mlpackage` is the 8-bit palettized image encoder
 from [veszelovszki/cmdr-clip-vit-b32-coreml](https://huggingface.co/veszelovszki/cmdr-clip-vit-b32-coreml),
 a Core ML conversion of OpenAI CLIP ViT-B/32. The original model is MIT licensed;

@@ -162,6 +162,7 @@ def export(args):
     converted = ct.convert(traced, convert_to='mlprogram',
         inputs=[ct.ImageType(name='image', shape=(1, 3, SIZE, SIZE), scale=1 / 255,
                              color_layout=ct.colorlayout.RGB)],
+        outputs=[ct.TensorType(name='logit')],
         minimum_deployment_target=ct.target.macOS13,
         compute_precision=ct.precision.FLOAT16)
     converted.short_description = 'Binary thumbnail candidate classifier; output is a logit.'
