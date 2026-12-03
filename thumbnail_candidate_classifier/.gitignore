@@ -1,0 +1,6 @@
+/data/
+/runs/
+/.venv/
+/.venv313/
+/.idea/
+__pycache__/
