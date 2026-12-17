@@ -25,6 +25,14 @@ final class MovieRecording: NSObject, AVCaptureFileOutputRecordingDelegate {
     var stopReason = "Stopped by clicking Stop"
     var savedURL: URL?
     private var silenceTimeout: TimeInterval = 60
+    @ObservationIgnored private var sleepActivity: NSObjectProtocol?
+
+    private func endSleepActivity() {
+        if let sleepActivity {
+            ProcessInfo.processInfo.endActivity(sleepActivity)
+            self.sleepActivity = nil
+        }
+    }
 
     init(resource: CaptureResource) throws {
         self.resource = resource
@@ -82,6 +90,7 @@ final class MovieRecording: NSObject, AVCaptureFileOutputRecordingDelegate {
     }
 
     func failed(_ reason: String) {
+        endSleepActivity()
         resource.freezeDetector.setActive(false)
         resource.silenceDetector.stop()
         resource.thumbnails.stopAccepting()
@@ -92,6 +101,12 @@ final class MovieRecording: NSObject, AVCaptureFileOutputRecordingDelegate {
     nonisolated func fileOutput(_ output: AVCaptureFileOutput, didStartRecordingTo outputFileURL: URL,
                                 from connections: [AVCaptureConnection]) {
         Task { @MainActor [self] in
+            if sleepActivity == nil {
+                sleepActivity = ProcessInfo.processInfo.beginActivity(
+                    options: [.idleDisplaySleepDisabled, .idleSystemSleepDisabled, .latencyCritical],
+                    reason: "GuraStreaming is recording"
+                )
+            }
             if phase == .stopping {
                 resource.thumbnails.start(for: outputFileURL)
                 resource.thumbnails.stopAccepting()
@@ -123,6 +138,7 @@ final class MovieRecording: NSObject, AVCaptureFileOutputRecordingDelegate {
         let success = failure == nil || (failure?.userInfo[AVErrorRecordingSuccessfullyFinishedKey] as? Bool == true)
         let failureText = failure?.localizedDescription ?? "Recording did not finish successfully."
         Task { @MainActor [self] in
+            endSleepActivity()
             resource.freezeDetector.setActive(false)
             resource.silenceDetector.stop()
             resource.removeRecordingOutput(self.output)
