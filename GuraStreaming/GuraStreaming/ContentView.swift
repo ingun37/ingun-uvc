@@ -114,6 +114,39 @@ struct ContentView: View {
                     if !value.isFinite { model.silenceTimeout = 60 }
                 }
                 if let recording = model.recording {
+                    if recording.phase.isBusy {
+                        GroupBox("Game details") {
+                            VStack(alignment: .leading, spacing: 10) {
+                                teamInput("Home NBA team", code: Binding(
+                                    get: { recording.homeTeam }, set: { recording.homeTeam = $0 }
+                                ))
+                                teamInput("Away NBA team", code: Binding(
+                                    get: { recording.awayTeam }, set: { recording.awayTeam = $0 }
+                                ))
+                                HStack {
+                                    Text("Date").frame(width: 125, alignment: .leading)
+                                    TextField("Dec 1, 2026", text: Binding(
+                                        get: { recording.gameDate }, set: { recording.gameDate = $0 }
+                                    ))
+                                        .frame(width: 160)
+                                    DatePicker("Choose date", selection: Binding(
+                                        get: { RecordingMetadata.date(from: recording.gameDate) ?? Date() },
+                                        set: { recording.gameDate = RecordingMetadata.dateText($0) }
+                                    ), displayedComponents: .date)
+                                        .labelsHidden()
+                                    if RecordingMetadata.date(from: recording.gameDate) == nil {
+                                        Text("Use a date like Dec 1, 2026")
+                                            .foregroundStyle(.orange)
+                                    }
+                                }
+                                Text("When all three values are valid, the finished video and thumbnail candidates are moved into a game folder in Movies.")
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(8)
+                        }
+                        .disabled(recording.metadataLocked)
+                    }
                     Text(recording.message).textSelection(.enabled)
                     if let savedURL = recording.savedURL {
                         HStack {
@@ -146,6 +179,32 @@ struct ContentView: View {
             if case let .detail(_, resource) = model.screen,
                let session = notification.object as? AVCaptureSession, session === resource.session {
                 model.streamMessage = ""
+            }
+        }
+    }
+
+    private func teamInput(_ title: String, code: Binding<String>) -> some View {
+        HStack {
+            Text(title).frame(width: 125, alignment: .leading)
+            TextField("3-letter code", text: code)
+                .frame(width: 120)
+            Menu(code.wrappedValue.isEmpty ? "Select team" : code.wrappedValue) {
+                Button("None") { code.wrappedValue = "" }
+                ForEach(RecordingMetadata.conferences) { conference in
+                    Menu(conference.name + " Conference") {
+                        ForEach(conference.divisions) { division in
+                            Menu(division.name) {
+                                ForEach(division.teams) { team in
+                                    Button("\(team.code) · \(team.name)") { code.wrappedValue = team.code }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if !code.wrappedValue.isEmpty &&
+                !RecordingMetadata.codes.contains(code.wrappedValue.trimmingCharacters(in: .whitespaces).uppercased()) {
+                Text("Enter an NBA team code").foregroundStyle(.orange)
             }
         }
     }

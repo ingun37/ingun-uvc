@@ -4,6 +4,37 @@ import Testing
 @testable import GuraStreaming
 
 struct GuraStreamingTests {
+    @Test func gameFolderRequiresValidTeamsAndDate() {
+        #expect(RecordingMetadata.codes.count == 30)
+        #expect(RecordingMetadata.folderName(home: "bos", away: "NYK", dateText: "Dec 1, 2026")
+                == "BOS-NYK-Dec 1, 2026")
+        #expect(RecordingMetadata.folderName(home: "BOS", away: "NYK", dateText: "December 1, 2026")
+                == "BOS-NYK-Dec 1, 2026")
+        #expect(RecordingMetadata.folderName(home: "", away: "NYK", dateText: "Dec 1, 2026") == nil)
+        #expect(RecordingMetadata.folderName(home: "BOS", away: "XYZ", dateText: "Dec 1, 2026") == nil)
+        #expect(RecordingMetadata.folderName(home: "BOS", away: "NYK", dateText: "Feb 30, 2026") == nil)
+    }
+
+    @Test func organizerMovesIntoExistingGameFolder() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let folder = root.appendingPathComponent("BOS-NYK-Dec 1, 2026")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let movie = root.appendingPathComponent("sample.mov")
+        let candidates = root.appendingPathComponent("sample-thumbnail-candidates")
+        try Data([1]).write(to: movie)
+        try FileManager.default.createDirectory(at: candidates, withIntermediateDirectories: true)
+        try Data([2]).write(to: candidates.appendingPathComponent("0.000.jpg"))
+        let (saved, warning) = try RecordingFileOrganizer.organize(
+            movieURL: movie, folderName: folder.lastPathComponent, thumbnailDirectory: candidates
+        )
+        #expect(warning == nil)
+        #expect(saved == folder.appendingPathComponent("sample.mov"))
+        #expect(FileManager.default.fileExists(atPath: saved.path))
+        #expect(FileManager.default.fileExists(atPath: folder.appendingPathComponent("sample-thumbnail-candidates/0.000.jpg").path))
+        #expect(!FileManager.default.fileExists(atPath: movie.path))
+    }
+
     @Test func thumbnailLogIsWrittenWhenRecordingEnds() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }

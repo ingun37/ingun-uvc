@@ -80,6 +80,67 @@ private struct Game: Identifiable {
     }
 }
 
+private struct LaunchOptions {
+    let home: String?
+    let away: String?
+    let date: String?
+    let video: URL?
+    let error: String?
+
+    init(_ arguments: [String]) {
+        var values: [String: String] = [:]
+        var issue: String?
+        let names: Set<String> = ["--home", "--away", "--year", "--month", "--date", "--video"]
+        var index = 0
+        while index < arguments.count {
+            let key = arguments[index]
+            guard names.contains(key), index + 1 < arguments.count,
+                  !arguments[index + 1].hasPrefix("--"), values[key] == nil else {
+                issue = "Invalid launch option: \(key)"
+                break
+            }
+            values[key] = arguments[index + 1]
+            index += 2
+        }
+        home = values["--home"]?.uppercased()
+        away = values["--away"]?.uppercased()
+        var parsedDate: String?
+        let monthFormatter = DateFormatter()
+        monthFormatter.locale = Locale(identifier: "en_US_POSIX")
+        let dateParts = ["--home", "--away", "--year", "--month", "--date"]
+        if dateParts.contains(where: { values[$0] != nil }) {
+            if dateParts.contains(where: { values[$0] == nil }) {
+                issue = "Provide --home, --away, --year, --month, and --date together."
+            } else if let home, let away, home.count == 3, away.count == 3,
+                      let year = values["--year"], year.count == 4,
+                      let month = values["--month"], month.count == 3,
+                      let day = values["--date"], let dayNumber = Int(day),
+                      let monthNumber = monthFormatter.shortMonthSymbols.firstIndex(where: {
+                          $0.uppercased() == month.uppercased()
+                      }).map({ $0 + 1 }),
+                      let yearNumber = Int(year),
+                      Calendar(identifier: .gregorian).date(from: DateComponents(
+                          year: yearNumber, month: monthNumber, day: dayNumber
+                      )).map({ Calendar(identifier: .gregorian).dateComponents(
+                          [.year, .month, .day], from: $0).day == dayNumber
+                      }) == true {
+                parsedDate = String(format: "%04d-%02d-%02d", yearNumber, monthNumber, dayNumber)
+            } else {
+                issue = "Invalid game date or team codes in launch options."
+            }
+        }
+        date = parsedDate
+        if let path = values["--video"] {
+            let url = URL(fileURLWithPath: path)
+            video = url
+            if !FileManager.default.fileExists(atPath: url.path) {
+                issue = "Video does not exist: \(url.path)"
+            }
+        } else { video = nil }
+        error = issue
+    }
+}
+
 private enum Runner {
     nonisolated static let root: URL = {
         let cwd = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
@@ -203,6 +264,7 @@ private final class Workflow {
     var busy = false
     var selectedGame: Game?
     var videoURL: URL?
+    private let launchOptions = LaunchOptions(Array(ProcessInfo.processInfo.arguments.dropFirst()))
     private let tempDirectory = FileManager.default.temporaryDirectory
         .appending(
             path: "unified-app-\(UUID().uuidString)",
@@ -229,11 +291,44 @@ private final class Workflow {
         )
     }
 
+    func start() async {
+        if let error = launchOptions.error { message = error; return }
+        guard let date = launchOptions.date, let home = launchOptions.home,
+              let away = launchOptions.away else { return }
+        let year = Int(date.prefix(4))!
+        let season = date.dropFirst(5).prefix(2) >= "10" ? year : year - 1
+        busy = true
+        message = "Finding \(home) vs \(away) on \(date)…"
+        do {
+            let output = try await Task.detached {
+                try Runner.runDataFetcher(arguments: [
+                    "games", "--season", String(format: "%04d-%02d", season, (season + 1) % 100),
+                    "--page-size", "2000",
+                ])
+            }.value
+            let matches = Game.parse(output).filter {
+                $0.date == date && $0.home == home && $0.away == away
+            }
+            busy = false
+            guard matches.count == 1 else {
+                message = matches.isEmpty
+                    ? "No game found for \(home) vs \(away) on \(date)."
+                    : "Multiple games found for \(home) vs \(away) on \(date)."
+                return
+            }
+            await select(matches[0])
+        } catch { busy = false; message = error.localizedDescription }
+    }
+
     func chooseVideo() {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.movie, .video, .mpeg4Movie]
         panel.canChooseDirectories = false
         guard panel.runModal() == .OK, let url = panel.url else { return }
+        useVideo(url)
+    }
+
+    func useVideo(_ url: URL) {
         guard let selectedGame else { return }
         let csv = url.deletingLastPathComponent().appendingPathComponent(
             "\(url.deletingPathExtension().lastPathComponent)-\(selectedGame.id).csv"
@@ -297,6 +392,7 @@ private final class Workflow {
             }
             scene = .video
             message = "Choose the source video."
+            if launchOptions.error == nil, let video = launchOptions.video { useVideo(video) }
         } catch { message = error.localizedDescription }
     }
 
@@ -510,6 +606,7 @@ struct ContentView: View {
         }
         .padding(24)
         .frame(minWidth: 700, minHeight: 500)
+        .task { await workflow.start() }
     }
 }
 

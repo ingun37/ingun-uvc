@@ -2,6 +2,15 @@
 
 UnifiedApp connects the repository's NBA data, game-clock mapping, clip editing, and thumbnail tools.
 
+Launch options can select the game and video automatically:
+
+```sh
+UnifiedApp --home WAS --away NYK --year 2026 --month DEC --date 18 \
+  --video '/path/to/game.mov'
+```
+
+Supply all five game options together to fetch attempts and box score data at launch. `--video` is optional; when supplied, UnifiedApp uses it after the fetch and launches TheMapper. `--video` can also be used by itself with manual game selection. Team and month codes are case insensitive.
+
 1. Enter a positive page number and click **Query** to list games. The list includes each game's date and home and away team codes.
 2. Select a game. UnifiedApp runs `data_fetcher/main.py attempts --boxscore` with the `data_fetcher/.venv` Python environment and stages both CSVs until a video is chosen. If the fetch fails, retry or return to the game list.
 3. Choose the source video in UnifiedApp. It writes `<video name>-<game id>.csv` beside the video, then launches `TheMapper/build/TheMapper.app` with `--video` and `--output` and waits for `<video name>-map.json` in the same directory. `<video name>` excludes the video extension.

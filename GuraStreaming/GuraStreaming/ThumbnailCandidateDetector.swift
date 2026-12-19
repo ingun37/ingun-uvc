@@ -70,7 +70,7 @@ nonisolated final class ThumbnailCandidateDetector: @unchecked Sendable {
                 let csv = directory.appendingPathComponent("log.csv")
                 let rows = ["video_timestamp,image_path,positive_probability,threshold"]
                     + log.map { candidate in
-                        [candidate.timestamp, csvField(candidate.url.path),
+                        [candidate.timestamp, csvField(candidate.url.lastPathComponent),
                          scoreField(candidate.probability), scoreField(Self.threshold)]
                             .joined(separator: ",")
                     }
