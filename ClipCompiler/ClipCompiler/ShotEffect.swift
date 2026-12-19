@@ -85,11 +85,9 @@ enum ShotEffectArea {
     static func ellipse(atBottomOf bounds: CGRect, in frameSize: CGSize,
                         settings: ShotEffectSettings = .defaults) -> CGRect {
         guard frameSize.width > 0, frameSize.height > 0 else { return .zero }
-        let width = min(frameSize.width, max(24, bounds.width * settings.ellipseWidthMultiplier))
-        let height = min(frameSize.height, max(8, width * 0.28))
-        let centerX = min(max(bounds.midX, width / 2), frameSize.width - width / 2)
-        let centerY = min(max(bounds.maxY, height / 2), frameSize.height - height / 2)
-        return CGRect(x: centerX - width / 2, y: centerY - height / 2,
+        let width = max(24, bounds.width * settings.ellipseWidthMultiplier)
+        let height = max(8, width * 0.28)
+        return CGRect(x: bounds.midX - width / 2, y: bounds.maxY - height / 2,
                       width: width, height: height)
     }
 

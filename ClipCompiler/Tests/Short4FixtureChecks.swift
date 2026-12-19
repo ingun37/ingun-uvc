@@ -29,6 +29,16 @@ struct Short4FixtureChecks {
         precondition(ShotEffectArea.squareCrop(
             containing: CGRect(x: 800, y: 300, width: 100, height: 200),
             in: sourceSize) == centerCrop)
+        let wideEllipse = ShotEffectArea.ellipse(
+            atBottomOf: CGRect(x: 10, y: 1000, width: 600, height: 70),
+            in: sourceSize)
+        precondition(wideEllipse.width == 2400 && abs(wideEllipse.height - 672) < 0.001)
+        precondition(wideEllipse.midX == 310 && wideEllipse.midY == 1070)
+        precondition(wideEllipse.minX < 0 && wideEllipse.maxY > sourceSize.height)
+        let rightEllipse = ShotEffectArea.ellipse(
+            atBottomOf: CGRect(x: 1800, y: 300, width: 100, height: 200),
+            in: sourceSize)
+        precondition(rightEllipse.midX == 1850 && rightEllipse.maxX > sourceSize.width)
         let sourceAudio = try await asset.loadTracks(withMediaType: .audio)
         precondition(!sourceAudio.isEmpty)
 
