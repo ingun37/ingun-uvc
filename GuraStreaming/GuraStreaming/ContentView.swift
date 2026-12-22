@@ -5,6 +5,7 @@ import SwiftUI
 
 struct ContentView: View {
     @State private var model = CaptureModel()
+    @State private var unifiedAppError: String?
     private var bundleVersion: String {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
     }
@@ -154,6 +155,12 @@ struct ContentView: View {
                                 NSWorkspace.shared.open(savedURL.deletingLastPathComponent())
                             }
                             Button("Open file") { NSWorkspace.shared.open(savedURL) }
+                            if let arguments = RecordingMetadata.unifiedAppArguments(
+                                home: recording.homeTeam, away: recording.awayTeam,
+                                dateText: recording.gameDate, videoURL: savedURL
+                            ) {
+                                Button("Open UnifiedApp") { openUnifiedApp(arguments: arguments) }
+                            }
                         }
                     }
                 }
@@ -162,6 +169,14 @@ struct ContentView: View {
         .padding(24)
         .frame(minWidth: 900, minHeight: 580)
         .navigationTitle("GuraStreaming v\(bundleVersion)")
+        .alert("Could not open UnifiedApp", isPresented: Binding(
+            get: { unifiedAppError != nil },
+            set: { if !$0 { unifiedAppError = nil } }
+        )) {
+            Button("OK") { unifiedAppError = nil }
+        } message: {
+            Text(unifiedAppError ?? "")
+        }
         .task { await model.refresh() }
         .onReceive(NotificationCenter.default.publisher(for: AVCaptureDevice.wasDisconnectedNotification)) {
             model.disconnected($0)
@@ -179,6 +194,33 @@ struct ContentView: View {
             if case let .detail(_, resource) = model.screen,
                let session = notification.object as? AVCaptureSession, session === resource.session {
                 model.streamMessage = ""
+            }
+        }
+    }
+
+    private func openUnifiedApp(arguments: [String]) {
+        let app = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("UnifiedApp/build/UnifiedApp.app")
+        guard FileManager.default.fileExists(atPath: app.path) else {
+            unifiedAppError = "UnifiedApp is missing at \(app.path)"
+            return
+        }
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.createsNewApplicationInstance = true
+        var handoff = URLComponents()
+        handoff.scheme = "unifiedapp"
+        handoff.host = "launch"
+        handoff.queryItems = stride(from: 0, to: arguments.count, by: 2).map {
+            URLQueryItem(name: String(arguments[$0].dropFirst(2)), value: arguments[$0 + 1])
+        }
+        guard let url = handoff.url else {
+            unifiedAppError = "Could not encode the game details."
+            return
+        }
+        NSWorkspace.shared.open([url], withApplicationAt: app, configuration: configuration) { _, error in
+            if let error {
+                Task { @MainActor in unifiedAppError = error.localizedDescription }
             }
         }
     }

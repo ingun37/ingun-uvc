@@ -15,6 +15,18 @@ struct GuraStreamingTests {
         #expect(RecordingMetadata.folderName(home: "BOS", away: "NYK", dateText: "Feb 30, 2026") == nil)
     }
 
+    @Test func unifiedAppLaunchUsesOrganizedVideo() {
+        let video = URL(fileURLWithPath: "/Users/test/Movies/WAS-NYK-Dec 18, 2026/game.mov")
+        #expect(RecordingMetadata.unifiedAppArguments(
+            home: "was", away: "NYK", dateText: "Dec 18, 2026", videoURL: video
+        ) == ["--home", "WAS", "--away", "NYK", "--year", "2026",
+              "--month", "DEC", "--date", "18", "--video", video.path])
+        #expect(RecordingMetadata.unifiedAppArguments(
+            home: "WAS", away: "NYK", dateText: "Dec 18, 2026",
+            videoURL: URL(fileURLWithPath: "/Users/test/Movies/game.mov")
+        ) == nil)
+    }
+
     @Test func organizerMovesIntoExistingGameFolder() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }

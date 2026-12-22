@@ -63,6 +63,21 @@ enum RecordingMetadata {
               let date = date(from: dateText) else { return nil }
         return "\(home)-\(away)-\(self.dateText(date))"
     }
+
+    static func unifiedAppArguments(home: String, away: String, dateText: String,
+                                    videoURL: URL) -> [String]? {
+        guard let folder = folderName(home: home, away: away, dateText: dateText),
+              videoURL.deletingLastPathComponent().lastPathComponent == folder,
+              let date = date(from: dateText) else { return nil }
+        let parts = Calendar(identifier: .gregorian).dateComponents([.year, .month, .day], from: date)
+        guard let year = parts.year, let month = parts.month, let day = parts.day else { return nil }
+        let months = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN",
+                      "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"]
+        return ["--home", home.trimmingCharacters(in: .whitespacesAndNewlines).uppercased(),
+                "--away", away.trimmingCharacters(in: .whitespacesAndNewlines).uppercased(),
+                "--year", String(year), "--month", months[month - 1],
+                "--date", String(day), "--video", videoURL.path]
+    }
 }
 
 enum RecordingFileOrganizer {

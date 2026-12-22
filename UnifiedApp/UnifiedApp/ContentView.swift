@@ -136,6 +136,13 @@ private struct LaunchOptions {
         } else { video = nil }
         error = issue
     }
+
+    init?(handoffURL: URL) {
+        guard let components = URLComponents(url: handoffURL, resolvingAgainstBaseURL: false),
+              components.scheme == "unifiedapp", components.host == "launch" else { return nil }
+        let arguments = (components.queryItems ?? []).flatMap { ["--" + $0.name, $0.value ?? ""] }
+        self.init(arguments)
+    }
 }
 
 private enum Runner {
@@ -261,7 +268,7 @@ private final class Workflow {
     var busy = false
     var selectedGame: Game?
     var videoURL: URL?
-    private let launchOptions = LaunchOptions(Array(ProcessInfo.processInfo.arguments.dropFirst()))
+    private var launchOptions = LaunchOptions(Array(ProcessInfo.processInfo.arguments.dropFirst()))
     private let tempDirectory = FileManager.default.temporaryDirectory
         .appending(
             path: "unified-app-\(UUID().uuidString)",
@@ -315,6 +322,15 @@ private final class Workflow {
             }
             await select(matches[0])
         } catch { busy = false; message = error.localizedDescription }
+    }
+
+    func start(handoffURL: URL) async {
+        guard let options = LaunchOptions(handoffURL: handoffURL) else {
+            message = "Invalid GuraStreaming handoff URL."
+            return
+        }
+        launchOptions = options
+        await start()
     }
 
     func chooseVideo() {
@@ -573,5 +589,6 @@ struct ContentView: View {
         .padding(24)
         .frame(minWidth: 700, minHeight: 500)
         .task { await workflow.start() }
+        .onOpenURL { url in Task { await workflow.start(handoffURL: url) } }
     }
 }
