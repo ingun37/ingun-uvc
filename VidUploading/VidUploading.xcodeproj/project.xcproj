@@ -10,6 +10,11 @@
       "Base",
     ],
   },
+  "packages": [
+    { "kind": "remote", "repository": "https://github.com/google/google-api-objectivec-client-for-rest.git", "version": { "up-to-next-major-version": "5.5.1" } },
+    { "kind": "remote", "repository": "https://github.com/openid/AppAuth-iOS.git", "version": { "up-to-next-major-version": "3.0.0" } },
+    { "kind": "remote", "repository": "https://github.com/google/GTMAppAuth.git", "version": { "up-to-next-major-version": "6.1.0" } },
+  ],
   "files": [
     { "kind": "folder", "path": "VidUploading", "target-membership": [ "VidUploading" ] },
     { "kind": "folder", "path": "VidUploadingTests", "target-membership": [ "VidUploadingTests" ] },
@@ -35,13 +40,18 @@
         "frameworks",
         "resources",
       ],
+      "package-product-members": [
+        { "package": "google-api-objectivec-client-for-rest", "product-name": "GoogleAPIClientForREST_YouTube", "build-phase": { "build-phase": "frameworks" } },
+        { "package": "AppAuth-iOS", "product-name": "AppAuth", "build-phase": { "build-phase": "frameworks" } },
+        { "package": "GTMAppAuth", "product-name": "GTMAppAuth", "build-phase": { "build-phase": "frameworks" } },
+      ],
       "build-settings": {
         "ASSETCATALOG_COMPILER_APPICON_NAME": "AppIcon",
         "ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME": "AccentColor",
         "CODE_SIGN_STYLE": "Automatic",
         "COMBINE_HIDPI_IMAGES": "YES",
         "CURRENT_PROJECT_VERSION": "1",
-        "ENABLE_APP_SANDBOX": "YES",
+        "ENABLE_APP_SANDBOX": "NO",
         "ENABLE_PREVIEWS": "YES",
         "ENABLE_USER_SELECTED_FILES": "readonly",
         "GENERATE_INFOPLIST_FILE": "YES",

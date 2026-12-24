@@ -260,7 +260,7 @@ private enum Runner {
 
 @MainActor @Observable
 private final class Workflow {
-    enum Scene { case games, attempts, video, mapper, editor, thumbnail, done }
+    enum Scene { case games, attempts, video, mapper, editor, thumbnail, upload, done }
     var scene: Scene = .games
     var page = "1"
     var games: [Game] = []
@@ -495,8 +495,29 @@ private final class Workflow {
             guard FileManager.default.fileExists(atPath: output.path) else {
                 throw Runner.RunError.missingOutput(output.path)
             }
+            scene = .upload
+            message = "Review and submit videos in VidUploading."
+            await runUploader()
+        } catch { message = error.localizedDescription }
+    }
+
+    func runUploader() async {
+        guard let videoURL, let selectedGame else { return }
+        busy = true
+        defer { busy = false }
+        do {
+            let executable = try Runner.appExecutable(
+                "VidUploading/build/VidUploading.app", name: "VidUploading"
+            )
+            let arguments = [
+                "--home", selectedGame.home, "--away", selectedGame.away,
+                "--directory", videoURL.deletingLastPathComponent().path,
+            ]
+            _ = try await Task.detached {
+                try Runner.run(executable, arguments: arguments)
+            }.value
             scene = .done
-            message = "Thumbnail saved to \(output.path)."
+            message = "VidUploading closed."
         } catch { message = error.localizedDescription }
     }
 }
@@ -576,6 +597,13 @@ struct ContentView: View {
                     Button("Retry ThumbnailGenerator") {
                         Task { await workflow.runThumbnailGenerator() }
                     }
+                }
+                Spacer()
+            case .upload:
+                if workflow.busy {
+                    ProgressView("Waiting for VidUploading…")
+                } else {
+                    Button("Retry VidUploading") { Task { await workflow.runUploader() } }
                 }
                 Spacer()
             case .done:
