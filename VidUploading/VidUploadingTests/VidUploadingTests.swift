@@ -47,3 +47,22 @@ import Testing
         #expect(throws: UploadError.self) { try Exports.load(directory: dir, home: "UTA", away: "NYK") }
     }
 }
+
+extension VidUploadingTests {
+    @Test func shortsRequireProcessingSuccess() throws {
+        let video = GTLRYouTube_Video()
+        let details = GTLRYouTube_VideoProcessingDetails()
+        video.processingDetails = details
+        #expect(try !YouTube.readyForThumbnail(video))
+        details.processingStatus = "processing"
+        #expect(try !YouTube.readyForThumbnail(video))
+        details.processingStatus = "failed"
+        #expect(throws: UploadError.self) { try YouTube.readyForThumbnail(video) }
+        details.processingStatus = "succeeded"
+        #expect(try YouTube.readyForThumbnail(video))
+        let status = GTLRYouTube_VideoStatus()
+        status.uploadStatus = "rejected"
+        video.status = status
+        #expect(throws: UploadError.self) { try YouTube.readyForThumbnail(video) }
+    }
+}

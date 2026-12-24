@@ -20,3 +20,9 @@ Enable YouTube Data API v3 and place one desktop OAuth client file named `client
 The compilation and two largest player clips start selected. Edit titles, descriptions, tags, and thumbnails before submitting. Confirm that the audience, synthetic media, and paid promotion declarations shown in the app apply to all selected videos. Submit signs in if needed and uploads sequentially. The YouTube API supports private visibility, with no separate Studio draft state. Review and publish in Studio.
 
 Keep the window open until uploads finish. If a thumbnail fails, Submit retries it using the existing video ID. Successful rows stay disabled. This tracking lasts only for the current review screen. Check Studio before resubmitting after a restart, a change of game, or an interrupted upload.
+
+## Repair existing thumbnails
+
+Player uploads wait for YouTube processing to succeed before sending the image, as required by [thumbnails.set](https://developers.google.com/youtube/v3/docs/thumbnails/set). If processing takes more than 15 minutes, retry the thumbnail later. YouTube may take additional time to display the change.
+
+To apply local images to existing videos, add `--thumbnails-only VIDEO_ID_1,VIDEO_ID_2` to the launch command above. Click **Connect YouTube** to match the IDs to local titles on the verified channel. Review the matched rows and click **Set thumbnails only**. This mode cannot upload a video or change its visibility.

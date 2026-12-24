@@ -114,11 +114,50 @@ import Observation
         return id
     }
 
+    func videoDetails(_ id: String) async throws -> GTLRYouTube_Video {
+        guard channel != nil else { throw UploadError("Verify the channel first.") }
+        let query = GTLRYouTubeQuery_VideosList.query(withPart: ["snippet", "processingDetails", "status"])
+        query.identifier = [id]
+        let result: GTLRYouTube_VideoListResponse = try await execute(query)
+        guard let video = result.items?.first, video.identifier == id,
+              video.snippet?.channelId == Self.channelID else {
+            throw UploadError("Could not verify video \(id) on @ingunsbricklights.")
+        }
+        return video
+    }
+
+    static func readyForThumbnail(_ video: GTLRYouTube_Video) throws -> Bool {
+        let status = video.processingDetails?.processingStatus
+        if let upload = video.status?.uploadStatus, ["failed", "rejected", "deleted"].contains(upload) {
+            throw UploadError("YouTube reported video status \(upload). Check Studio.")
+        }
+        switch status {
+        case "succeeded": return true
+        case "processing", nil: return false
+        default: throw UploadError("YouTube processing ended with status \(status ?? "unknown"). Check Studio.")
+        }
+    }
+
+    // Shorts can silently lose a successful thumbnails.set made before processing finishes.
+    func waitForProcessing(_ id: String) async throws {
+        let deadline = ContinuousClock.now.advanced(by: .seconds(900))
+        var delay = 5
+        while ContinuousClock.now < deadline {
+            if try await Self.readyForThumbnail(videoDetails(id)) { return }
+            try await Task.sleep(for: .seconds(delay))
+            delay = min(30, delay * 2)
+        }
+        throw UploadError("Processing is still pending. Retry the thumbnail later.")
+    }
+
     func setThumbnail(_ url: URL, videoID: String) async throws {
         guard channel != nil else { throw UploadError("Verify the channel first.") }
         let params = GTLRUploadParameters(fileURL: url, mimeType: url.pathExtension.lowercased() == "png" ? "image/png" : "image/jpeg")
         let query = GTLRYouTubeQuery_ThumbnailsSet.query(withVideoId: videoID, uploadParameters: params)
-        let _: GTLRYouTube_ThumbnailSetResponse = try await execute(query)
+        let result: GTLRYouTube_ThumbnailSetResponse = try await execute(query)
+        guard result.items?.isEmpty == false else {
+            throw UploadError("YouTube returned no thumbnail details.")
+        }
     }
 
     private func execute<T>(_ query: GTLRYouTubeQuery) async throws -> T {

@@ -1,3 +1,4 @@
+import GoogleAPIClientForREST_YouTube
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -10,6 +11,13 @@ struct ContentView: View {
     @State private var busy = false
     @State private var message = ""
     @State private var uploading = false
+
+    private var repairIDs: [String]? {
+        let args = CommandLine.arguments
+        guard let i = args.firstIndex(of: "--thumbnails-only") else { return nil }
+        guard i + 1 < args.count else { return [] }
+        return args[i + 1].split(separator: ",").map(String.init)
+    }
 
     private var selected: [Export] { items.filter { $0.selected && !$0.completed } }
 
@@ -44,18 +52,18 @@ struct ContentView: View {
                 Divider()
                 HStack {
                     VStack(alignment: .leading, spacing: 4) {
-                        Label("Private upload  ·  \(selected.count) selected of \(items.count)", systemImage: "lock.fill")
+                        Label("\(repairIDs == nil ? "Private upload" : "Thumbnails only")  ·  \(selected.count) selected of \(items.count)", systemImage: "lock.fill")
                             .font(.headline)
-                        Text("Not made for kids  ·  No synthetic content  ·  No paid promotion")
+                        Text(repairIDs != nil ? "Video files and metadata will stay unchanged" : "Not made for kids  ·  No synthetic content  ·  No paid promotion")
                             .foregroundStyle(.secondary)
                     }
                     Spacer()
                     if youtube.signingIn {
                         Button("Cancel sign-in") { youtube.cancelSignIn() }
                     }
-                    Button("Submit") { Task { await run(submit: true) } }
+                    Button(repairIDs == nil ? "Submit" : "Set thumbnails only") { Task { await run(submit: true) } }
                         .buttonStyle(.borderedProminent).controlSize(.large)
-                        .disabled(busy || selected.isEmpty || selected.contains { $0.problem != nil })
+                        .disabled(busy || selected.isEmpty || selected.contains { $0.problem != nil } || (repairIDs != nil && selected.contains { $0.videoID == nil }))
                 }.padding()
             }
             if uploading { ProgressView(value: youtube.progress).padding(.horizontal) }
@@ -108,8 +116,32 @@ struct ContentView: View {
         away = away.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         do {
             items = try Exports.load(directory: directory, home: home, away: away)
-            message = ""
+            if let ids = repairIDs {
+                for index in items.indices { items[index].selected = false }
+                message = "Thumbnail repair · Connect YouTube to match \(ids.count) existing videos by title. No videos will be uploaded."
+            } else {
+                message = ""
+            }
         } catch { message = error.localizedDescription }
+    }
+
+    private func matchExistingVideos(_ ids: [String]) async throws {
+        guard !ids.isEmpty else { throw UploadError("Supply comma-separated YouTube video IDs.") }
+        var matches: [Int: String] = [:]
+        for id in ids {
+            let video = try await youtube.videoDetails(id)
+            let indices = items.indices.filter { items[$0].title == video.snippet?.title }
+            guard indices.count == 1, let index = indices.first, matches[index] == nil else {
+                throw UploadError("No unique title match for \(id). No thumbnails changed.")
+            }
+            matches[index] = id
+        }
+        for (index, id) in matches {
+            items[index].videoID = id
+            items[index].selected = !items[index].completed
+        }
+        items.removeAll { $0.videoID == nil }
+        message = "Matched \(matches.count) existing videos on @ingunsbricklights. Only thumbnails will change."
     }
 
     private func run(submit: Bool) async {
@@ -122,6 +154,7 @@ struct ContentView: View {
                 try await youtube.connect()
                 message = "Channel verified. \(YouTube.channelID)"
             }
+            if let ids = repairIDs, !submit { try await matchExistingVideos(ids) }
             guard submit else { return }
             let queue = items.indices.filter { items[$0].selected && !items[$0].completed }
             var failures = 0
@@ -130,6 +163,7 @@ struct ContentView: View {
                 guard let thumbnail = item.thumbnail else { continue }
                 message = "\(position + 1) of \(queue.count) · \(item.title)"
                 if item.videoID == nil {
+                    guard repairIDs == nil else { throw UploadError("Thumbnail repair requires an existing video ID.") }
                     uploading = true
                     items[index].status = "Uploading…"
                     do {
@@ -141,19 +175,23 @@ struct ContentView: View {
                     uploading = false
                 }
                 guard let id = items[index].videoID else { continue }
-                items[index].status = "Setting thumbnail…"
                 do {
+                    if item.player != nil || repairIDs != nil {
+                        items[index].status = "Waiting for YouTube to finish processing…"
+                        try await youtube.waitForProcessing(id)
+                    }
+                    items[index].status = "Setting thumbnail…"
                     try await youtube.setThumbnail(thumbnail, videoID: id)
-                    items[index].status = "Uploaded privately"
+                    items[index].status = "YouTube accepted the thumbnail"
                     items[index].completed = true
                     items[index].selected = false
                 } catch {
-                    items[index].status = "Private video saved. Thumbnail failed. \(error.localizedDescription)"
+                    items[index].status = "Thumbnail failed. \(error.localizedDescription)"
                     failures += 1
                 }
             }
-            message = failures == 0 ? "Uploads complete. Review the private videos in YouTube Studio."
-                : "\(failures) thumbnail(s) failed. Submit again to retry those thumbnails only. YouTube may restrict custom thumbnails on Shorts."
+            message = failures == 0 ? "YouTube accepted the thumbnails. Changes may take time to appear in Studio."
+                : "\(failures) thumbnail(s) failed. Submit again to retry those thumbnails only."
         } catch { message = error.localizedDescription }
     }
 }
