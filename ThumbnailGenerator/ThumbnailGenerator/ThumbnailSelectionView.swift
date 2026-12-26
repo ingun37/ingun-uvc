@@ -6,11 +6,12 @@ import SwiftUI
 struct ThumbnailSelectionView: View {
     let videoURL: URL
     let busy: Bool
+    @State var candidates: URL?
     let generate: (CGRect, Double) -> Void
     @State private var player = AVPlayer()
     @State private var selection: CGRect?
     @State private var currentTime = 0.0
-    @State private var duration = 1.0
+    @State private var duration = 0.0
     @State private var playing = false
     @State private var seeking = false
     @State private var zoom = 1.0
@@ -32,7 +33,7 @@ struct ThumbnailSelectionView: View {
     private func seek(to time: Double) {
         seeking = true
         player.seek(
-            to: CMTime(seconds: time, preferredTimescale: 600),
+            to: CMTime(seconds: time, preferredTimescale: 6000),
             toleranceBefore: .zero,
             toleranceAfter: .zero
         ) { finished in
@@ -47,7 +48,11 @@ struct ThumbnailSelectionView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Thumbnail Generation").font(.title2.bold())
+            HStack {
+                Text("Thumbnail Generation").font(.title2.bold())
+                Spacer()
+                CandidateFolderPicker(directory: $candidates, video: videoURL)
+            }
             Text(
                 "Play or scrub to a frame, then drag one rectangle over the video. Drag again to replace it."
             )
@@ -87,6 +92,16 @@ struct ThumbnailSelectionView: View {
                 Text(String(format: "%.1f–%.1f s", windowStart, windowEnd))
                     .monospacedDigit()
                     .frame(width: 150, alignment: .trailing)
+            }
+            if let candidates {
+                CandidateStrip(directory: candidates, duration: duration) { time in
+                    player.pause()
+                    currentTime = time
+                    centerWindow(on: time)
+                    seek(to: time)
+                }
+                .id(candidates)
+                .disabled(busy)
             }
             Button(busy ? "Generating…" : "Generate Thumbnail") {
                 if let selection { generate(selection, player.currentTime().seconds) }

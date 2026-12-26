@@ -479,18 +479,21 @@ private final class Workflow {
             let completion = tempDirectory.appending(path: "thumbnail-\(UUID().uuidString).complete")
             defer { try? FileManager.default.removeItem(at: completion) }
             _ = try await Task.detached {
-                try Runner.run(
-                    executable,
-                    arguments: [
-                        "--video", videoURL.path,
-                        "--home", selectedGame.home,
-                        "--away", selectedGame.away,
-                        "--date", selectedGame.displayDate,
-                        "--output", output.path,
-                        "--completion", completion.path,
-                    ],
-                    expectedOutput: completion
+                var arguments = [
+                    "--video", videoURL.path,
+                    "--home", selectedGame.home,
+                    "--away", selectedGame.away,
+                    "--date", selectedGame.displayDate,
+                    "--output", output.path,
+                    "--completion", completion.path,
+                ]
+                let candidates = videoURL.deletingLastPathComponent().appendingPathComponent(
+                    videoURL.deletingPathExtension().lastPathComponent + "-thumbnail-candidates"
                 )
+                if (try? candidates.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true {
+                    arguments += ["--thumbnail-candidates", candidates.path]
+                }
+                return try Runner.run(executable, arguments: arguments, expectedOutput: completion)
             }.value
             guard FileManager.default.fileExists(atPath: output.path) else {
                 throw Runner.RunError.missingOutput(output.path)

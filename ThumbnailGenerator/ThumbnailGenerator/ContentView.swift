@@ -5,7 +5,7 @@ import Observation
 import SwiftUI
 import UniformTypeIdentifiers
 
-private struct Options {
+struct Options {
     static let teamCodes = [
         "ATL", "BOS", "BKN", "CHA", "CHI", "CLE", "DAL", "DEN", "DET", "GSW",
         "HOU", "IND", "LAC", "LAL", "MEM", "MIA", "MIL", "MIN", "NOP", "NYK",
@@ -17,10 +17,11 @@ private struct Options {
     let away: String
     let date: String
     let output: URL
+    let candidates: URL?
     let completion: URL?
 
     init(video: URL, home: String, away: String, date: String, output: URL,
-         completion: URL? = nil) throws {
+         candidates: URL? = nil, completion: URL? = nil) throws {
         guard FileManager.default.fileExists(atPath: video.path) else {
             throw ThumbnailError.message("Video does not exist: \(video.path)")
         }
@@ -37,12 +38,13 @@ private struct Options {
         self.away = away
         self.date = date
         self.output = output
+        self.candidates = candidates
         self.completion = completion
     }
 
     init(_ arguments: [String]) throws {
         var values: [String: String] = [:]
-        let names: Set<String> = ["--video", "--home", "--away", "--date", "--output", "--completion"]
+        let names: Set<String> = ["--video", "--home", "--away", "--date", "--output", "--completion", "--thumbnail-candidates"]
         var index = 0
         while index < arguments.count {
             let key = arguments[index]
@@ -62,6 +64,7 @@ private struct Options {
             video: URL(fileURLWithPath: videoPath),
             home: home, away: away, date: date,
             output: URL(fileURLWithPath: outputPath),
+            candidates: values["--thumbnail-candidates"].map { URL(fileURLWithPath: $0) },
             completion: values["--completion"].map { URL(fileURLWithPath: $0) }
         )
     }
@@ -191,7 +194,10 @@ struct ContentView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             if let options = workflow.options {
-                ThumbnailSelectionView(videoURL: options.video, busy: workflow.busy) { selection, time in
+                ThumbnailSelectionView(
+                    videoURL: options.video, busy: workflow.busy,
+                    candidates: options.candidates
+                ) { selection, time in
                     Task { await workflow.generate(selection: selection, time: time) }
                 }
             } else {
@@ -209,6 +215,7 @@ struct ContentView: View {
 private struct ThumbnailSetupView: View {
     let continueToSelection: (Options) -> Void
     @State private var videoURL: URL?
+    @State private var candidates: URL?
     @State private var outputURL: URL?
     @State private var home = "ATL"
     @State private var away = "BOS"
@@ -264,6 +271,13 @@ private struct ThumbnailSetupView: View {
                 Button("Choose Video…", action: chooseVideo)
             }
             HStack {
+                Text("Candidates").frame(width: 90, alignment: .leading)
+                Text(candidates?.path ?? "Optional")
+                    .lineLimit(1).truncationMode(.middle)
+                Spacer()
+                CandidateFolderPicker(directory: $candidates, video: videoURL)
+            }
+            HStack {
                 Text("Home team").frame(width: 90, alignment: .leading)
                 Picker("Home team", selection: $home) {
                     ForEach(Options.teamCodes, id: \.self) { Text($0).tag($0) }
@@ -304,7 +318,7 @@ private struct ThumbnailSetupView: View {
                     do {
                         continueToSelection(try Options(
                             video: videoURL, home: home, away: away,
-                            date: displayDate, output: outputURL
+                            date: displayDate, output: outputURL, candidates: candidates
                         ))
                     } catch {
                         self.error = error.localizedDescription
